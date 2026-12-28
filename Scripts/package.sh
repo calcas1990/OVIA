@@ -100,11 +100,13 @@ else
 fi
 hdiutil detach "$volume"
 trap - EXIT
+sleep 2
 
 # Second read-only remount check to confirm layout persists after eject/remount
 volume="$(attach_volume "$dmg" -readonly)"
 test -n "$volume"
 trap 'hdiutil detach "$volume" >/dev/null 2>&1 || true' EXIT
+sleep 1
 codesign --verify --deep --strict --verbose=2 "$volume/OVIA.app"
 osascript Scripts/CheckInstaller.applescript "$volume"
 hdiutil detach "$volume"
