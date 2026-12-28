@@ -11,20 +11,30 @@ struct LauncherView: View {
 
     var body: some View {
         Group {
-            if s.mode == .quick && !s.editing {
+            if s.mode == .quick {
                 expandedPanel
             } else {
                 GeometryReader { proxy in
                     let full = s.mode == .full
                     let insets = full ? GridInsets.fullScreen(for: proxy.size) : GridInsets.window(for: proxy.size)
+                    let fsBlock = (full && !s.editing)
+                        ? FullScreenBlockMetrics.compute(
+                            screenSize: proxy.size,
+                            safeTop: s.fullScreenSafeTop,
+                            layout: shown,
+                            showNames: p.names,
+                            fontSize: p.font,
+                            showDots: p.dots
+                        )
+                        : nil
                     VStack(spacing: 0) {
-                        if s.editing {
-                            organizerHeader(width: proxy.size.width)
-                        } else {
-                            launcherHeader(width: proxy.size.width, full: full, height: insets.headerHeight)
-                        }
-                        grid(full: full, horizontalInset: insets.horizontal)
-                            .padding(.top, insets.topGap)
+                        // Main Organize surface directly uses the finished Window Mode ("成品页") header & layout;
+                        // all Organize action buttons reside inside the Unorganized floating window.
+                        launcherHeader(width: proxy.size.width, full: full, topPadding: fsBlock?.searchTop ?? insets.searchTop)
+                        grid(full: full,
+                             horizontalInset: fsBlock?.horizontalInset ?? insets.horizontal,
+                             fullScreenBlock: fsBlock)
+                            .padding(.top, fsBlock?.searchToGridGap ?? insets.topGap)
                     }
                     .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                 }
@@ -47,6 +57,7 @@ struct LauncherView: View {
                 }
             }
         }
+        .id(s.prefs.language)
         .environment(\.oviaReduceMotion, !s.motion)
         .onChange(of: s.query) { old, new in
             if old.isEmpty { s.pageBeforeSearch = s.page }
@@ -74,13 +85,23 @@ struct LauncherView: View {
         return layout
     }
 
-    private func grid(full: Bool, horizontalInset: CGFloat = 0) -> some View {
+    private func grid(full: Bool,
+                      horizontalInset: CGFloat = 0,
+                      fullScreenBlock: FullScreenBlockMetrics? = nil,
+                      quickPadding: CGSize = .zero,
+                      quickTargetSize: CGSize? = nil,
+                      quickDockSide: DockSide = .bottom) -> some View {
         let layout = shown
         return LauncherGrid(
             layout: layout,
             quick: s.quick,
+            isEditing: s.editing,
             fullScreen: full,
             horizontalInset: horizontalInset,
+            fullScreenBlock: fullScreenBlock,
+            quickPadding: quickPadding,
+            quickTargetSize: quickTargetSize,
+            quickDockSide: quickDockSide,
             showNames: s.quick ? false : p.names,
             showDots: p.dots,
             fontSize: p.font,
@@ -113,7 +134,8 @@ struct LauncherView: View {
             move: s.move,
             rename: rename,
             files: { s.addFiles($0, to: $1) },
-            newFolderName: tr("Folder")
+            newFolderName: tr("Folder"),
+            removeQuick: s.editing ? { id in s.remove([id]) } : nil
         )
         .onPreferenceChange(GridCapacity.self) { value in if value > 0 { s.capacity = value } }
         .overlay {
@@ -125,7 +147,7 @@ struct LauncherView: View {
                 } else if s.editing {
                     Text(tr("Drag apps here")).foregroundStyle(.secondary).allowsHitTesting(false)
                 } else {
-                    Button(tr("Organize…")) { host.organize(quick: false) }.buttonStyle(.glass)
+                    Button(tr("Organize")) { host.organize(quick: false) }.buttonStyle(.glass)
                 }
             }
         }
@@ -137,24 +159,20 @@ struct LauncherView: View {
         }
     }
 
-    /// Expanded Mode (Quick Panel): absolutely clean icon-only glass bubble.
-    /// Zero title, zero app names, zero buttons, zero links, zero pagination dots.
+    /// Expanded Mode (Quick Panel): absolutely clean icon-only glass bubble when running,
+    /// and a live bottom-docked bubble with a compact floating toolbar capsule inside a stable
+    /// transparent canvas when organizing (eliminating mid-drag NSPanel frame oscillation).
+    @ViewBuilder
     private var expandedPanel: some View {
         let side = s.geometry.side.dockSide
-        let shape = QuickPanelShape(edge: side, tip: s.geometry.tip)
         let arrowPad = QuickPanelPositioner.arrowHeight
-        return ZStack {
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if p.quickOutside { host.dismiss() }
-                }
-            grid(full: false)
-                .padding(.horizontal, 30)
-                .padding(.vertical, 28)
-                .padding(.bottom, side == .bottom ? arrowPad : 0)
-                .padding(.leading, side == .left ? arrowPad : 0)
-                .padding(.trailing, side == .right ? arrowPad : 0)
+        let pad = CGSize(
+            width: 30 + (side == .left || side == .right ? arrowPad * 0.5 : 0),
+            height: 28 + (side == .bottom ? arrowPad * 0.5 : 0)
+        )
+        if !s.editing {
+            let shape = QuickPanelShape(edge: side, tip: s.geometry.tip)
+            let bubble = grid(full: false, quickPadding: pad, quickDockSide: side)
                 .background {
                     if opaque {
                         shape.fill(Color(nsColor: .windowBackgroundColor))
@@ -163,108 +181,155 @@ struct LauncherView: View {
                     }
                 }
                 .contentShape(shape)
-                .padding(QuickPanelPositioner.haloInset)
+
+            ZStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if p.quickOutside { host.dismiss() }
+                    }
+                bubble
+                    .padding(QuickPanelPositioner.haloInset)
+            }
+        } else {
+            let geo = s.quickEditGeometry
+            let bubbleSize = geo.bubbleSize.width > 1 ? geo.bubbleSize : CGSize(width: 180, height: 134)
+            let canvasSize = geo.canvasSize.width > 1 ? geo.canvasSize : CGSize(width: max(480, bubbleSize.width), height: bubbleSize.height + Controller.quickEditCapsuleReserve)
+            let editTip = geo.bubbleTip > 0 ? geo.bubbleTip : s.geometry.tip
+            let editShape = QuickPanelShape(edge: side, tip: editTip)
+            let editMotion: Animation? = s.motion ? .spring(duration: 0.16, bounce: 0) : nil
+            let editBubble = grid(full: false, quickPadding: pad, quickTargetSize: bubbleSize, quickDockSide: side)
+                .frame(width: bubbleSize.width, height: bubbleSize.height)
+                .overlay {
+                    if s.layout.appIDs.isEmpty {
+                        Text(tr("Add Applications"))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, side == .bottom ? arrowPad : 0)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .background {
+                    if opaque {
+                        editShape.fill(Color(nsColor: .windowBackgroundColor))
+                    } else {
+                        Color.clear.glassEffect(.regular, in: editShape)
+                    }
+                }
+                .contentShape(editShape)
+
+            ZStack(alignment: .topLeading) {
+                OrganizerToolbarCapsule(s: s, includeSavePreset: false)
+                    .frame(width: bubbleSize.width)
+                    .offset(x: geo.bubbleOrigin.x, y: max(0, geo.bubbleOrigin.y - 44))
+                editBubble
+                    .offset(x: geo.bubbleOrigin.x, y: geo.bubbleOrigin.y)
+            }
+            .frame(width: canvasSize.width, height: canvasSize.height, alignment: .topLeading)
+            .padding(QuickPanelPositioner.haloInset)
+            .animation(editMotion, value: geo)
         }
     }
 
     /// Clean, symmetric header: search capsule is locked strictly to the window geometric center.
-    private func launcherHeader(width: CGFloat, full: Bool, height: CGFloat) -> some View {
-        let searchWidth = min(full ? 540 : 480, max(264, (width * 0.47).rounded()))
+    private func launcherHeader(width: CGFloat, full: Bool, topPadding: CGFloat) -> some View {
+        let searchWidth = full
+            ? min(620, max(320, (width * 0.44).rounded()))
+            : min(480, max(264, (width * 0.47).rounded()))
+        let searchHeight: CGFloat = full ? 58 : 48
         return ZStack {
             blankSpace
             if p.search || s.revealSearch {
-                HStack(spacing: 6) {
-                    OVIAIcon(.search, size: 20)
+                HStack(spacing: full ? 8 : 6) {
+                    OVIAIcon(.search, size: full ? 22 : 20)
                         .foregroundStyle(.secondary)
-                    SearchBox(s: s)
+                    SearchBox(s: s, fontSize: full ? 17 : 15)
                         .frame(maxWidth: .infinity)
                     if !s.query.isEmpty {
                         Button { s.query = "" } label: {
-                            OVIAIcon(.cancel, size: 14).accessibilityLabel(tr("Cancel"))
+                            OVIAIcon(.cancel, size: full ? 15 : 14).accessibilityLabel(tr("Cancel"))
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 16)
-                .frame(width: searchWidth, height: full ? 52 : 48)
+                .padding(.horizontal, full ? 18 : 16)
+                .frame(width: searchWidth, height: searchHeight)
                 .glassEffect(.regular, in: Capsule())
             }
         }
-        .frame(height: full ? 52 : 48)
-        .padding(.top, full ? s.fullScreenSafeTop + height - 52 : 28)
+        .frame(height: searchHeight)
+        .padding(.top, topPadding)
     }
 
     private var blankSpace: some View {
         DragSpace(action: s.folder != nil ? { s.folder = nil } : s.mode == .full ? { host.escape() } : nil)
     }
+}
 
-    private func organizerHeader(width: CGFloat) -> some View {
-        ZStack {
-            blankSpace
-            HStack {
-                Spacer(minLength: 0)
-                GlassEffectContainer(spacing: 0) {
-                    HStack(spacing: 12) {
-                        Button { s.putAllBackFromLibrary() } label: {
-                            OVIAIcon(.putAllBack)
-                                .frame(width: 22, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(s.layout.locked || !s.hasUnorganizedApps)
-                        .accessibilityLabel(tr("Put All Back"))
-                        .help(tr("Put all unorganized apps back"))
+struct OrganizerToolbarCapsule: View {
+    @ObservedObject var s: Session
+    var includeSavePreset: Bool
+    private var host: Controller { s.host! }
 
-                        Button { s.returnAllToLibrary() } label: {
-                            OVIAIcon(.returnAll)
-                                .frame(width: 22, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(s.layout.locked || s.layout.appIDs.isEmpty)
-                        .accessibilityLabel(tr("Return All"))
-                        .help(tr("Return all apps to Unorganized"))
-
-                        if !s.quick {
-                            Button {
-                                if let name = host.ask(tr("Save as Preset"), value: s.layout.name), !name.isEmpty {
-                                    host.endEdit(save: true, asNew: name)
-                                }
-                            } label: {
-                                OVIAIcon(.savePreset)
-                                    .frame(width: 22, height: 22)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel(tr("Save as Preset"))
-                            .help(tr("Save as Preset"))
-                        }
-
-                        Button { host.endEdit(save: false) } label: {
-                            OVIAIcon(.cancel)
-                                .frame(width: 22, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel(tr("Cancel"))
-                        .help(tr("Cancel"))
-
-                        Button { host.endEdit(save: true) } label: {
-                            OVIAIcon(.done)
-                                .foregroundStyle(Color.accentColor)
-                                .frame(width: 22, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel(tr("Done"))
-                        .help(tr("Done"))
-                    }
-                    .buttonStyle(IconActionStyle())
-                    .padding(.horizontal, 8)
-                    .frame(height: 34)
-                    .glassEffect(.regular, in: Capsule())
+    var body: some View {
+        GlassEffectContainer(spacing: 0) {
+            HStack(spacing: 10) {
+                Button { s.putAllBackFromLibrary() } label: {
+                    OVIAIcon(.putAllBack)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
+                .disabled(s.layout.locked || !s.hasUnorganizedApps)
+                .accessibilityLabel(tr("Put All Back"))
+                .help(tr("Put all unorganized apps back"))
+
+                Button { s.returnAllToLibrary() } label: {
+                    OVIAIcon(.returnAll)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .disabled(s.layout.locked || s.layout.appIDs.isEmpty)
+                .accessibilityLabel(tr("Return All"))
+                .help(tr("Return all apps to Unorganized"))
+
+                if includeSavePreset {
+                    Button {
+                        if let name = host.ask(tr("Save as Preset"), value: s.state.displayName(for: s.layout)), !name.isEmpty {
+                            host.endEdit(save: true, asNew: name)
+                        }
+                    } label: {
+                        OVIAIcon(.savePreset)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(tr("Save as Preset"))
+                    .help(tr("Save as Preset"))
+                }
+
+                Button { host.cancelEdit() } label: {
+                    OVIAIcon(.cancel)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(tr("Cancel"))
+                .help(tr("Cancel"))
+
+                Button { host.endEdit(save: true) } label: {
+                    OVIAIcon(.done)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(tr("Done"))
+                .help(tr("Done"))
             }
-            .padding(.trailing, 22)
+            .buttonStyle(IconActionStyle())
+            .padding(.horizontal, 8)
+            .frame(height: 34)
+            .glassEffect(.regular, in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
         }
-        .frame(height: 48)
-        .padding(.top, 28)
     }
 }
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct OVIAIcon: View {
     enum Glyph: CaseIterable {
+        case brandMark
         case search, organize, settings, done, cancel, back, previous, next, lock, unlock
         case add, delete, edit, folder, importFile, exportFile, restore, refresh, presets
         case keyboard, show, hide, full, window, panel, grid, about, storage, empty
@@ -20,7 +21,7 @@ struct OVIAIcon: View {
     }
 
     private var strokeWidth: CGFloat {
-        max(1.1, size * 1.7 / 24)
+        glyph == .brandMark ? max(1.25, size * 1.65 / 24) : max(1.1, size * 1.7 / 24)
     }
 
     var body: some View {
@@ -30,17 +31,50 @@ struct OVIAIcon: View {
             .accessibilityHidden(true)
     }
 
+    /// Renders concrete @2x and @3x opaque-black bitmap representations so macOS 26/27
+    /// Liquid Glass NSMenu items always display crisp template icons without blank gutters.
     static func templateImage(_ glyph: Glyph, size: CGFloat) -> NSImage {
         let icon = OVIAIcon(glyph, size: size)
-        let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.addPath(icon.scaledPath.cgPath)
-            context.setLineWidth(max(1.2, size * 1.7 / 24))
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            NSColor.labelColor.setStroke()
-            context.strokePath()
-            return true
+        let lineWidth = glyph == .brandMark ? max(1.3, size * 1.65 / 24) : max(1.3, size * 1.8 / 24)
+        let image = NSImage(size: NSSize(width: size, height: size))
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        for scale in [2, 3] {
+            let px = max(1, Int((size * CGFloat(scale)).rounded()))
+            guard let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: px,
+                pixelsHigh: px,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) else { continue }
+            rep.size = NSSize(width: size, height: size)
+            guard let ctx = CGContext(
+                data: rep.bitmapData,
+                width: px,
+                height: px,
+                bitsPerComponent: 8,
+                bytesPerRow: rep.bytesPerRow,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { continue }
+            ctx.clear(CGRect(x: 0, y: 0, width: px, height: px))
+            ctx.setShouldAntialias(true)
+            ctx.setAllowsAntialiasing(true)
+            // Flip Y so geometry coordinates match SwiftUI top-left origin.
+            ctx.translateBy(x: 0, y: CGFloat(px))
+            ctx.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+            ctx.addPath(icon.scaledPath.cgPath)
+            ctx.setLineWidth(lineWidth)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+            ctx.strokePath()
+            image.addRepresentation(rep)
         }
         image.isTemplate = true
         return image
@@ -60,6 +94,9 @@ struct OVIAIcon: View {
         }
 
         switch glyph {
+        case .brandMark:
+            box(2.5, 2.5, 19, 19, 5.0)
+            path.addEllipse(in: CGRect(x: 7.45, y: 7.25, width: 9.1, height: 9.5))
         case .search:
             circle(10.5,10.5,7)
             line((16,16),(21,21))
@@ -118,14 +155,20 @@ struct OVIAIcon: View {
         case .about: circle(12,12,9); line((12,8),(12,8.2)); line((12,12),(12,16))
         case .storage: box(3,4,18,16,3); line((3,13),(21,13)); line((16,16.5),(17,16.5))
         case .empty: circle(12,12,8)
-        case .returnAll:
-            line((3.5, 12), (16, 12))
-            line((11, 7), (16, 12), (11, 17))
-            line((20, 5.5), (20, 18.5))
-        case .putAllBack:
-            line((4, 5.5), (4, 18.5))
-            line((20.5, 12), (8, 12))
-            line((13, 7), (8, 12), (13, 17))
+        case .putAllBack, .returnAll:
+            // Direction-independent stacked-card `+` (Put All Back) and `-` (Return All) glyphs
+            // so moving the Unorganized window left/right/above/below never makes arrows misleading.
+            box(3.5, 3.5, 13.5, 13.5, 3.0)
+            path.move(to: CGPoint(x: 8.0, y: 20.5))
+            path.addLine(to: CGPoint(x: 17.5, y: 20.5))
+            path.addArc(tangent1End: CGPoint(x: 20.5, y: 20.5),
+                        tangent2End: CGPoint(x: 20.5, y: 17.5),
+                        radius: 3.0)
+            path.addLine(to: CGPoint(x: 20.5, y: 8.0))
+            line((7.0, 10.25), (13.5, 10.25))
+            if glyph == .putAllBack {
+                line((10.25, 7.0), (10.25, 13.5))
+            }
         case .savePreset:
             box(4, 4, 16, 16, 3)
             line((8, 4), (8, 9), (15.5, 9), (15.5, 4))
@@ -169,5 +212,109 @@ extension Button where Label == SwiftUI.Label<Text, OVIAIcon> {
         self.init(role: role, action: action) {
             SwiftUI.Label { Text(title) } icon: { OVIAIcon(icon, size: 16) }
         }
+    }
+}
+
+/// Pure vector geometry derived directly from OVIA-Brand-Kit/Wordmark/OVIA-Rounded-Ink.svg
+/// (viewBox 1320x504, group translate(110, 100)) for razor-sharp Retina rendering.
+struct OVIAWordmarkShape: Shape {
+    private static let designWidth: CGFloat = 1320
+    private static let designHeight: CGFloat = 504
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width / Self.designWidth, rect.height / Self.designHeight)
+        let offsetX = rect.minX + (rect.width - Self.designWidth * scale) * 0.5
+        let offsetY = rect.minY + (rect.height - Self.designHeight * scale) * 0.5
+        let base = CGAffineTransform(translationX: offsetX, y: offsetY)
+            .scaledBy(x: scale, y: scale)
+            .translatedBy(x: 110, y: 100)
+
+        var path = Path()
+
+        // O (even-odd outer and inner ellipses)
+        var oPath = Path()
+        oPath.addEllipse(in: CGRect(x: 0, y: -3, width: 304, height: 310))
+        oPath.addEllipse(in: CGRect(x: 37, y: 32, width: 230, height: 240))
+        path.addPath(oPath, transform: base)
+
+        // V and rotated A share the same rounded stroke geometry
+        var vShape = Path()
+        vShape.move(to: CGPoint(x: 1, y: 24))
+        vShape.addCurve(to: CGPoint(x: 11, y: 1), control1: CGPoint(x: -3, y: 14), control2: CGPoint(x: 2, y: 4))
+        vShape.addCurve(to: CGPoint(x: 35, y: 12), control1: CGPoint(x: 21, y: -3), control2: CGPoint(x: 31, y: 2))
+        vShape.addLine(to: CGPoint(x: 139, y: 252))
+        vShape.addQuadCurve(to: CGPoint(x: 149, y: 252), control: CGPoint(x: 144, y: 265))
+        vShape.addLine(to: CGPoint(x: 253, y: 12))
+        vShape.addCurve(to: CGPoint(x: 277, y: 1), control1: CGPoint(x: 257, y: 2), control2: CGPoint(x: 267, y: -3))
+        vShape.addCurve(to: CGPoint(x: 287, y: 24), control1: CGPoint(x: 286, y: 4), control2: CGPoint(x: 291, y: 14))
+        vShape.addLine(to: CGPoint(x: 174, y: 283))
+        vShape.addCurve(to: CGPoint(x: 144, y: 304), control1: CGPoint(x: 168, y: 297), control2: CGPoint(x: 158, y: 304))
+        vShape.addCurve(to: CGPoint(x: 114, y: 283), control1: CGPoint(x: 130, y: 304), control2: CGPoint(x: 120, y: 297))
+        vShape.closeSubpath()
+
+        path.addPath(vShape, transform: base.translatedBy(x: 338, y: 0))
+
+        // I (capsule bar)
+        var iPath = Path()
+        iPath.addRoundedRect(in: CGRect(x: 701, y: 0, width: 36, height: 304), cornerSize: CGSize(width: 18, height: 18))
+        path.addPath(iPath, transform: base)
+
+        // A (V rotated 180 deg around origin then translated (1100, 304))
+        let aTransform = base.translatedBy(x: 1100, y: 304).rotated(by: .pi)
+        path.addPath(vShape, transform: aTransform)
+
+        return path
+    }
+}
+
+struct OVIAWordmarkView: View {
+    var body: some View {
+        OVIAWordmarkShape()
+            .fill(.primary, style: FillStyle(eoFill: true, antialiased: true))
+            .aspectRatio(1320.0 / 504.0, contentMode: .fit)
+            .accessibilityLabel("OVIA")
+    }
+}
+
+/// Crisp dark-circle white `+` / `-` corner badge rendered in Organize Mode (Dual-Window and Expanded Organize).
+struct QuickOrganizeBadge: View {
+    enum Kind { case add, remove }
+    let kind: Kind
+    var isPressed: Bool = false
+    var isHovered: Bool = false
+
+    static let visualDiameter: CGFloat = 19
+    static let hitTargetSize: CGFloat = 26
+    /// Center inset from the icon's top-right corner so the badge sits cleanly on the squircle shoulder.
+    static let cornerCenterInset: CGFloat = 4
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.black.opacity(isHovered ? 0.95 : 0.88))
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.white.opacity(isHovered ? 0.45 : 0.28), lineWidth: 0.85)
+                }
+                .shadow(color: Color.black.opacity(0.24), radius: 2.2, x: 0, y: 1)
+
+            Canvas { context, size in
+                let cx = size.width * 0.5
+                let cy = size.height * 0.5
+                let arm: CGFloat = 4.1
+                var p = Path()
+                p.move(to: CGPoint(x: cx - arm, y: cy))
+                p.addLine(to: CGPoint(x: cx + arm, y: cy))
+                if kind == .add {
+                    p.move(to: CGPoint(x: cx, y: cy - arm))
+                    p.addLine(to: CGPoint(x: cx, y: cy + arm))
+                }
+                context.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+            }
+        }
+        .frame(width: Self.visualDiameter, height: Self.visualDiameter)
+        .scaleEffect(isPressed ? 0.88 : (isHovered ? 1.05 : 1.0))
+        .animation(.easeOut(duration: 0.10), value: isPressed)
+        .animation(.easeOut(duration: 0.12), value: isHovered)
     }
 }

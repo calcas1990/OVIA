@@ -1,6 +1,13 @@
 import SwiftUI
 import Combine
 
+struct QuickEditLayoutGeometry: Equatable {
+    var canvasSize: CGSize = .zero
+    var bubbleSize: CGSize = .zero
+    var bubbleOrigin: CGPoint = .zero
+    var bubbleTip: CGFloat = 0
+}
+
 @MainActor
 final class Session: ObservableObject {
     @Published var state: Workspace
@@ -13,6 +20,7 @@ final class Session: ObservableObject {
     @Published var fullScreenSafeTop: CGFloat = 0
     @Published var mode: Mode = .window
     @Published var geometry = PanelGeometry(screen:.zero,visible:.zero,point:.zero,size:.zero)
+    @Published var quickEditGeometry = QuickEditLayoutGeometry()
     @Published var panelAnchorSource: DockAnchorSource = .dockModelEstimated
     @Published var autoRenameFolderID: UUID?
     @Published var issue: String?
@@ -42,7 +50,12 @@ final class Session: ObservableObject {
     init(directory:URL) {
         self.directory = directory
         index = ApplicationIndex(directory:directory.appendingPathComponent("Catalog"))
-        store = LayoutStore(directory:directory, validate:{ $0.valid() })
+        store = LayoutStore(
+            directory: directory,
+            validate: { $0.valid() },
+            autoBackupMinInterval: 300,
+            isSubstantiveChange: Workspace.hasSubstantiveLayoutChange
+        )
         state = Workspace()
         do {
             if var loaded = try store.load() {
@@ -135,11 +148,17 @@ final class Session: ObservableObject {
         layout = result
         selection = []
         if let folder, !result.pages.joined().contains(where:{ $0.id == folder }) { self.folder = nil }
+        if quick && editing { host?.resizePanel(animated: true) }
     }
     func undo(redo:Bool) {
         guard !layout.locked, let value = redo ? future.popLast() : previous.popLast() else { return }
         if redo { previous.append(layout) } else { future.append(layout) }
         folder = nil; selection = []; layout = value
+        if !quick {
+            let slices = GridSlice.split(layout.pages, capacity: max(1, capacity))
+            if page >= slices.count { page = max(0, slices.count - 1) }
+        }
+        if quick && editing { host?.resizePanel(animated: true) }
     }
     func move(_ ids:[UUID], to placement:Placement) {
         move(ids, to: placement, folderID: UUID())
@@ -147,7 +166,23 @@ final class Session: ObservableObject {
     func move(_ ids:[UUID], to placement:Placement, folderID: UUID) {
         let valid = Set(layout.pages.joined().map(\.id) + layout.appIDs)
         guard ids.allSatisfy({ index.records[$0] != nil || valid.contains($0) }) else { return }
-        change { $0.move(ids,to:placement,allowGaps:!quick && prefs.gaps, folderID:folderID) }
+        let keepEmpty = editing && !quick
+        let oldSlicesCount = quick ? 1 : GridSlice.split(layout.pages, capacity: max(1, capacity)).count
+        change { $0.move(ids, to: placement, allowGaps: !quick && prefs.gaps, folderID: folderID, preserveEmptyPages: keepEmpty) }
+        if !quick, capacity > 1, let firstID = ids.first {
+            let slices = GridSlice.split(layout.pages, capacity: max(1, capacity))
+            if slices.count != oldSlicesCount || page >= slices.count {
+                if let landedSlice = slices.firstIndex(where: { slice in
+                    slice.items.contains { tile in
+                        !tile.isGap && (tile.id == firstID || tile.id == folderID || tile.children.contains(firstID))
+                    }
+                }) {
+                    page = landedSlice
+                } else if page >= slices.count {
+                    page = max(0, slices.count - 1)
+                }
+            }
+        }
     }
     var hasUnorganizedApps: Bool {
         let placed = Set(layout.appIDs)
@@ -162,15 +197,54 @@ final class Session: ObservableObject {
         let pending = index.records.values.filter { item in
             item.available && !item.filtered && !layout.hidden.contains(item.id) && !placed.contains(item.id)
         }
-        let orderedIDs = InitialLayout.orderedForPutBack(Array(pending), aliases: aliases).map(\.id)
-        guard !orderedIDs.isEmpty else { return }
-        change { draft in
-            let targetPage = max(0, draft.pages.count - 1)
-            draft.move(orderedIDs, to: .end(targetPage), allowGaps: !quick && prefs.gaps)
-        }
+        let split = InitialLayout.partitionedForPutBack(Array(pending), aliases: aliases)
+        let systemIDs = split.system.map(\.id)
+        let thirdPartyIDs = split.thirdParty.map(\.id)
+        guard !systemIDs.isEmpty || !thirdPartyIDs.isEmpty else { return }
+        applyPutAllBack(systemIDs: systemIDs, thirdPartyIDs: thirdPartyIDs, records: index.records)
         libraryQuery = ""
         query = ""
         folder = nil
+    }
+
+    func applyPutAllBack(systemIDs: [UUID], thirdPartyIDs: [UUID], records: [UUID: AppRecord]) {
+        guard editing, !layout.locked, !systemIDs.isEmpty || !thirdPartyIDs.isEmpty else { return }
+        change { draft in
+            if quick {
+                draft.move(systemIDs + thirdPartyIDs, to: .end(0), allowGaps: false)
+                return
+            }
+            func pageTileKinds(_ tiles: [Tile]) -> (hasSystem: Bool, hasThirdParty: Bool) {
+                var hasSys = false
+                var hasThird = false
+                for tile in tiles where !tile.isGap {
+                    let ids = tile.isFolder ? tile.children : [tile.id]
+                    for id in ids {
+                        if let rec = records[id] {
+                            if InitialLayout.isSystemApp(rec) { hasSys = true } else { hasThird = true }
+                        }
+                    }
+                }
+                return (hasSys, hasThird)
+            }
+
+            if !systemIDs.isEmpty {
+                let lastIdx = max(0, draft.pages.count - 1)
+                let lastKinds = pageTileKinds(draft.pages[lastIdx])
+                let sysTargetPage = lastKinds.hasThirdParty ? draft.pages.count : lastIdx
+                draft.move(systemIDs, to: .end(sysTargetPage), allowGaps: prefs.gaps)
+            }
+            if !thirdPartyIDs.isEmpty {
+                let lastIdx = max(0, draft.pages.count - 1)
+                let lastKinds = pageTileKinds(draft.pages[lastIdx])
+                let lastHasAny = draft.pages[lastIdx].contains { !$0.isGap }
+                // Always start third-party apps on a fresh page after system apps.
+                let thirdTargetPage = (lastHasAny && (!systemIDs.isEmpty || lastKinds.hasSystem))
+                    ? draft.pages.count
+                    : lastIdx
+                draft.move(thirdPartyIDs, to: .end(thirdTargetPage), allowGaps: prefs.gaps)
+            }
+        }
     }
 
     func returnAllToLibrary() {
@@ -191,8 +265,66 @@ final class Session: ObservableObject {
     }
 
     func add(_ ids:[UUID]) {
+        guard !layout.locked else { return }
         let existing = Set(layout.appIDs)
-        move(ids.filter { !existing.contains($0) },to:.end(layout.pages.count-1))
+        let fresh = ids.filter { !existing.contains($0) }
+        guard !fresh.isEmpty else { return }
+        if quick {
+            move(fresh, to: .end(0))
+            return
+        }
+        let keepEmpty = editing && !quick
+        if editing, let openFolderID = folder,
+           let folderTile = layout.pages.joined().first(where: { $0.id == openFolderID && $0.isFolder }) {
+            move(fresh, to: .inside(openFolderID, folderTile.children.count))
+            return
+        }
+        if capacity > 1 {
+            let cap = max(1, capacity)
+            let slices = GridSlice.split(layout.pages, capacity: cap)
+            if keepEmpty && page >= slices.count {
+                // User scrolled onto the trailing blank Organize page: populate that new page directly!
+                let newLogicalPage = layout.pages.count
+                change { $0.move(fresh, to: .end(newLogicalPage), allowGaps: false, preserveEmptyPages: true) }
+                let updatedSlices = GridSlice.split(layout.pages, capacity: cap)
+                if let firstID = fresh.first,
+                   let landed = updatedSlices.firstIndex(where: { $0.items.contains { !$0.isGap && $0.id == firstID } }) {
+                    page = landed
+                }
+                return
+            }
+            let currentIdx = min(max(0, page), max(0, slices.count - 1))
+            let slice = slices[currentIdx]
+            if let firstGapOffset = slice.items.firstIndex(where: \.isGap) {
+                change { $0.move(fresh, to: .slot(slice.logicalPage, slice.start + firstGapOffset), allowGaps: prefs.gaps, preserveEmptyPages: keepEmpty) }
+                return
+            }
+            let insertOffset = slice.start + slice.items.count
+            let oldCount = slices.count
+            change { $0.move(fresh, to: .slot(slice.logicalPage, insertOffset), allowGaps: false, preserveEmptyPages: keepEmpty) }
+            let updatedSlices = GridSlice.split(layout.pages, capacity: cap)
+            if slice.items.count < cap {
+                page = min(currentIdx, max(0, updatedSlices.count - 1))
+            } else if let firstID = fresh.first,
+                      updatedSlices.count != oldCount,
+                      let landed = updatedSlices.firstIndex(where: { $0.items.contains { !$0.isGap && $0.id == firstID } }) {
+                page = landed
+            }
+            return
+        }
+        if keepEmpty && page >= layout.pages.count {
+            let newLogicalPage = layout.pages.count
+            change { $0.move(fresh, to: .end(newLogicalPage), allowGaps: false, preserveEmptyPages: true) }
+            page = max(0, layout.pages.count - 1)
+            return
+        }
+        let targetLogicalPage = min(max(0, page), max(0, layout.pages.count - 1))
+        change { $0.move(fresh, to: .end(targetLogicalPage), allowGaps: false, preserveEmptyPages: keepEmpty) }
+    }
+    func remove(_ ids: [UUID]) {
+        guard !layout.locked, !ids.isEmpty else { return }
+        let keepEmpty = editing && !quick
+        change { $0.remove(ids, preserveEmptyPages: keepEmpty) }
     }
     func addFiles(_ urls:[URL], to placement:Placement? = nil) {
         let target = layout.id, draft = editing, panel = quick
@@ -210,6 +342,6 @@ final class Session: ObservableObject {
         if quick ? prefs.quickLaunch : (mode == .full || (!prefs.pinned && prefs.afterLaunch)) { host?.dismiss() }
     }
     func zoom(_ delta: Double) {
-        layout.icon = delta == 0 ? (quick ? 64 : 80) : min(128,max(40,layout.icon+delta))
+        layout.icon = delta == 0 ? (quick ? 64 : 80) : min(160,max(40,layout.icon+delta))
     }
 }

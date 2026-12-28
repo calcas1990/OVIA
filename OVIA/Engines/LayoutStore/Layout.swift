@@ -96,6 +96,33 @@ struct Layout: Codable, Equatable, Identifiable {
 
     var resolvedColumns: Int { columns > 0 ? columns : Self.defaultColumns }
     var resolvedRows: Int { rows > 0 ? rows : Self.defaultRows }
+
+    /// Captures layout structure while ignoring real-time visual tweaks (e.g., icon size slider).
+    struct StructuralSignature: Equatable {
+        let id: UUID
+        let name: String
+        let pages: [[Tile]]
+        let pageOrigins: [PageOrigin]
+        let hidden: Set<UUID>
+        let columns: Int
+        let rows: Int
+        let locked: Bool
+        let defaultPage: Int
+    }
+
+    var structuralSignature: StructuralSignature {
+        StructuralSignature(
+            id: id,
+            name: name,
+            pages: pages,
+            pageOrigins: pageOrigins,
+            hidden: hidden,
+            columns: columns,
+            rows: rows,
+            locked: locked,
+            defaultPage: defaultPage
+        )
+    }
 }
 
 enum Placement {
@@ -105,7 +132,7 @@ enum Placement {
 extension Layout {
     func valid() -> Bool {
         guard !pages.isEmpty, pageOrigins.count == pages.count,
-              (40...128).contains(icon), (0...2).contains(density),
+              (40...192).contains(icon), (0...2).contains(density),
               (0...2).contains(scale), (0...32).contains(columns), (0...32).contains(rows),
               (0...100_000).contains(defaultPage) else { return false }
 
@@ -157,17 +184,22 @@ extension Layout {
         }
     }
 
-    mutating func remove(_ ids: [UUID]) {
+    mutating func remove(_ ids: [UUID], preserveEmptyPages: Bool = false) {
         guard !locked, !ids.isEmpty else { return }
         ensureOriginsAligned()
         let selected = Set(ids)
         let result = pages.map { page in page.compactMap { $0.removing(selected) } }
-        commit(result, origins: pageOrigins)
+        commit(result, origins: pageOrigins, preserveEmptyPages: preserveEmptyPages)
     }
 
     /// All hit tests and insertion indices refer to the original pages. A failed
     /// drop never mutates the source, even if it would dissolve a folder.
-    mutating func move(_ ids: [UUID], to placement: Placement, allowGaps: Bool = true, markManual: Bool = true, folderID: UUID = UUID()) {
+    mutating func move(_ ids: [UUID],
+                       to placement: Placement,
+                       allowGaps: Bool = true,
+                       markManual: Bool = true,
+                       folderID: UUID = UUID(),
+                       preserveEmptyPages: Bool = false) {
         guard !locked, !ids.isEmpty else { return }
         ensureOriginsAligned()
         var selected = Set<UUID>()
@@ -243,8 +275,8 @@ extension Layout {
                         }
                     } else if let child = tile.children.firstIndex(of: target) {
                         switch placement {
-                        case .before: move(ordered, to: .inside(tile.id, child), markManual: markManual)
-                        case .after: move(ordered, to: .inside(tile.id, child + 1), markManual: markManual)
+                        case .before: move(ordered, to: .inside(tile.id, child), markManual: markManual, preserveEmptyPages: preserveEmptyPages)
+                        case .after: move(ordered, to: .inside(tile.id, child + 1), markManual: markManual, preserveEmptyPages: preserveEmptyPages)
                         default: break
                         }
                         return
@@ -257,17 +289,27 @@ extension Layout {
             guard found else { return }
         }
         hidden.subtract(selected)
-        commit(result, origins: nextOrigins)
+        commit(result, origins: nextOrigins, preserveEmptyPages: preserveEmptyPages)
     }
 
-    private mutating func commit(_ result: [[Tile]], origins: [PageOrigin]) {
+    private mutating func commit(_ result: [[Tile]], origins: [PageOrigin], preserveEmptyPages: Bool = false) {
         var kept: [[Tile]] = []
         var keptOrigins: [PageOrigin] = []
         for (index, page) in result.enumerated() {
-            let hadItems = pages.indices.contains(index) && pages[index].contains { !$0.isGap }
-            if hadItems && page.allSatisfy(\.isGap) { continue }
+            if !preserveEmptyPages {
+                let hadItems = pages.indices.contains(index) && pages[index].contains { !$0.isGap }
+                if hadItems && page.allSatisfy(\.isGap) { continue }
+            }
             kept.append(page)
             keptOrigins.append(origins.indices.contains(index) ? origins[index] : .manual)
+        }
+        if preserveEmptyPages {
+            // Keep emptied intermediate pages in-place during Organize Mode, while collapsing
+            // trailing blank pages in `pages` so `LauncherGrid` always exposes exactly 1 trailing blank page.
+            while kept.count > 1, kept.last?.allSatisfy(\.isGap) == true {
+                kept.removeLast()
+                keptOrigins.removeLast()
+            }
         }
         if kept.isEmpty {
             pages = [[]]

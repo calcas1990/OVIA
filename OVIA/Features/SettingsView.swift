@@ -7,9 +7,11 @@ struct SettingsView: View {
     let about: Bool
 
     @State private var section = 0
-    private var compactSidebar: Bool {
+    private var sidebarWidth: CGFloat {
         let code = currentLanguageCode()
-        return code.hasPrefix("zh") || code == "ja" || code == "ko"
+        if code.hasPrefix("zh") || code == "ko" { return 172 }
+        if code == "ja" { return 204 }
+        return 216
     }
 
     var body: some View {
@@ -25,7 +27,7 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .frame(width: compactSidebar ? 172 : 216)
+            .frame(width: sidebarWidth)
             Divider()
             Group {
                 switch section {
@@ -42,6 +44,7 @@ struct SettingsView: View {
             .modifier(ElasticOverScrollModifier(enabled: s.motion, resetToken: section))
             .animation(s.motion ? .easeOut(duration: 0.14) : nil, value: section)
         }
+        .id(s.prefs.language)
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .scrollIndicators(.never)
@@ -108,17 +111,25 @@ private struct AppearanceSettingsTab: View {
                 picker("Appearance", p.appearance, ["System", "Light", "Dark"])
                 picker("Background", p.material, ["Adaptive", "Transparent", "Light blur", "Standard blur", "Strong blur", "Custom"])
                 if s.prefs.material == 5 {
-                    Slider(value: p.opacity, in: 0...1) { Text(tr("Tint opacity")) }
+                    LabeledContent(tr("Tint opacity")) {
+                        HStack(spacing: 10) {
+                            Slider(value: p.opacity, in: 0...1)
+                                .accessibilityLabel(tr("Tint opacity"))
+                            Text("\(Int((s.prefs.opacity * 100).rounded()))%")
+                                .monospacedDigit()
+                                .frame(width: 46, alignment: .trailing)
+                        }
+                    }
                 }
             }
             Section {
                 LabeledContent(tr("Icon size")) {
                     HStack(spacing: 10) {
-                        Slider(value: $s.state.active.icon, in: 56...104)
+                        Slider(value: $s.state.active.icon, in: 56...160)
                             .accessibilityLabel(tr("Icon size"))
                         Text("\(Int(s.state.active.icon.rounded())) pt")
                             .monospacedDigit()
-                            .frame(width: 46, alignment: .trailing)
+                            .frame(width: 52, alignment: .trailing)
                         Button(tr("Reset")) { s.state.active.icon = 72 }
                             .buttonStyle(.bordered)
                             .controlSize(.regular)
@@ -186,7 +197,7 @@ private struct OrganizePresetsSettingsTab: View {
                 SettingsActionGrid(preferredColumns: 3, fallbackColumns: 2, items: [
                     .init(tr("Organize Current Layout"), icon: .organize) { host.organize(quick: false, empty: false) },
                     .init(tr("Start from Scratch"), icon: .add) { host.organize(quick: false, empty: true) },
-                    .init(tr("Edit Expanded Apps…"), icon: .panel) { host.organize(quick: true, empty: false) }
+                    .init(tr("Edit Expanded Apps"), icon: .panel) { host.organize(quick: true, empty: false) }
                 ])
                 .disabled(s.editing)
                 Toggle(tr("Use a separate panel for each preset"), isOn: p.follow)
@@ -202,7 +213,7 @@ private struct OrganizePresetsSettingsTab: View {
                     HStack {
                         OVIAIcon(preset.id == s.state.current ? .done : .empty)
                             .foregroundStyle(preset.id == s.state.current ? Color.accentColor : Color.secondary)
-                        Text(preset.name)
+                        Text(s.state.displayName(for: preset))
                         if preset.id == s.state.primary {
                             Text(tr("Default")).font(.caption).foregroundStyle(.secondary)
                         }
@@ -217,7 +228,7 @@ private struct OrganizePresetsSettingsTab: View {
                     .init(tr("New Preset"), icon: .add) { host.newPreset(copy: false) },
                     .init(tr("Duplicate Preset")) { host.newPreset(copy: true) },
                     .init(tr("Rename"), icon: .edit) {
-                        if let name = host.ask(tr("Rename"), value: s.state.active.name), !name.isEmpty {
+                        if let name = host.ask(tr("Rename"), value: s.state.displayName(for: s.state.active)), !name.isEmpty {
                             s.state.active.name = name
                             host.menus()
                         }
@@ -225,7 +236,7 @@ private struct OrganizePresetsSettingsTab: View {
                     .init(tr("Set as Default"), disabled: s.state.primary == s.state.current) {
                         s.state.primary = s.state.current
                     },
-                    .init(tr("Save As…")) {
+                    .init(tr("Save As")) {
                         if let name = host.ask(tr("New Preset")), !name.isEmpty {
                             var copy = s.state.active
                             copy.id = UUID()
@@ -234,14 +245,14 @@ private struct OrganizePresetsSettingsTab: View {
                             host.select(copy.id)
                         }
                     },
-                    .init(tr("Delete Preset"), icon: .delete, role: .destructive, disabled: s.state.presets.count == 1) {
+                    .init(tr("Delete Preset"), icon: .delete, disabled: s.state.presets.count == 1) {
                         host.deletePreset()
                     }
                 ])
                 .disabled(s.editing)
             }
             Section {
-                SettingsAction(tr("Reset current layout…"), icon: .restore) { host.resetLayout() }
+                SettingsAction(tr("Reset current layout"), icon: .restore) { host.resetLayout() }
                     .disabled(s.editing || !s.index.ready || s.state.active.locked)
             }
         }
@@ -255,49 +266,271 @@ private struct ShortcutsSettingsTab: View {
     let host: Controller
     private var p: Binding<Preferences> { $s.state.preferences }
     @State private var inputMonitoringGranted = TrackpadGestureEngine.hasInputMonitoringPermission
+    @State private var conflicts = TrackpadGestureEngine.currentSystemConflicts()
+
+    private var uniformButtonWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        var titles: [String] = [
+            s.prefs.shortcuts[Preferences.primaryShortcutKey]?.label ?? tr("Set shortcut"),
+            tr("Authorize"),
+            tr("Open Trackpad Settings")
+        ]
+        for preset in s.state.presets {
+            titles.append(s.prefs.shortcuts[preset.id.uuidString]?.label ?? tr("Set shortcut"))
+        }
+        let widest = titles.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 88
+        return max(116, widest + 28)
+    }
 
     var body: some View {
+        let buttonWidth = uniformButtonWidth
         Form {
             Section(tr("Global toggle shortcut")) {
                 ShortcutSettings(
                     shortcuts: p.shortcuts,
                     targets: [(Preferences.primaryShortcutKey, tr("Toggle OVIA"))] +
-                             s.state.presets.map { ($0.id.uuidString, $0.name) },
-                    registrar: host.registrar
+                             s.state.presets.map { ($0.id.uuidString, s.state.displayName(for: $0)) },
+                    registrar: host.registrar,
+                    buttonWidth: buttonWidth
                 )
             }
             Section(tr("Trackpad gesture")) {
-                Toggle(tr("Pinch with thumb and three fingers to open / spread to close"), isOn: p.trackpadPinchGesture)
+                TrackpadGesturePreviewCard()
+                    .padding(.vertical, 6)
+                Toggle(isOn: p.trackpadPinchGesture) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tr("Apps"))
+                        Text(tr("Pinch with thumb and three fingers"))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if s.prefs.trackpadPinchGesture && !inputMonitoringGranted {
                     HStack(alignment: .center, spacing: 10) {
                         Text(tr("Input Monitoring permission is required to detect trackpad pinch gestures."))
                             .font(.callout)
                             .foregroundStyle(.orange)
                         Spacer(minLength: 8)
-                        Button(tr("Authorize…")) {
+                        SettingsAction(tr("Authorize"), fixedWidth: buttonWidth) {
                             TrackpadGestureEngine.requestInputMonitoringPermission()
                             TrackpadGestureEngine.openInputMonitoringSettings()
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.regular)
                     }
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(tr("Disable macOS \"Show Desktop\" in System Settings → Trackpad → More Gestures to avoid conflicts with the spread gesture."))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Button(tr("Open Trackpad Settings…")) {
+                conflictBanner
+                HStack {
+                    Spacer(minLength: 0)
+                    SettingsAction(tr("Open Trackpad Settings"), fixedWidth: buttonWidth) {
                         TrackpadGestureEngine.openTrackpadGestureSettings()
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
                 }
             }
         }
-        .onAppear { inputMonitoringGranted = TrackpadGestureEngine.hasInputMonitoringPermission }
+        .onAppear {
+            inputMonitoringGranted = TrackpadGestureEngine.hasInputMonitoringPermission
+            conflicts = TrackpadGestureEngine.currentSystemConflicts()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             inputMonitoringGranted = TrackpadGestureEngine.hasInputMonitoringPermission
+            conflicts = TrackpadGestureEngine.currentSystemConflicts()
         }
+    }
+
+    @ViewBuilder private var conflictBanner: some View {
+        if conflicts.systemAppsGestureEnabled && conflicts.showDesktopGestureEnabled {
+            Text(tr("Conflict detected: disable both \"Apps\" and \"Show Desktop\" in System Settings → Trackpad → More Gestures."))
+                .font(.callout)
+                .foregroundStyle(.orange)
+        } else if conflicts.systemAppsGestureEnabled {
+            Text(tr("Conflict detected: disable \"Apps\" in System Settings → Trackpad → More Gestures."))
+                .font(.callout)
+                .foregroundStyle(.orange)
+        } else if conflicts.showDesktopGestureEnabled {
+            Text(tr("Conflict detected: disable \"Show Desktop\" in System Settings → Trackpad → More Gestures."))
+                .font(.callout)
+                .foregroundStyle(.orange)
+        } else {
+            HStack(spacing: 6) {
+                OVIAIcon(.done, size: 13)
+                    .foregroundStyle(.green)
+                Text(tr("No conflicting macOS trackpad gestures detected."))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Native-style dual-pane vector preview inspired by System Settings → Trackpad → More Gestures.
+/// Pure SwiftUI shapes: zero video bloat, crisp at Retina, adapts to dark/light & Reduce Motion.
+private struct TrackpadGesturePreviewCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
+
+    private var isPaused: Bool {
+        reduced || controlActiveState == .inactive
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isPaused)) { timeline in
+            let progress = animationProgress(at: timeline.date.timeIntervalSinceReferenceDate)
+            HStack(spacing: 12) {
+                trackpadPane(progress: progress)
+                desktopPane(progress: progress)
+            }
+            .frame(height: 112)
+        }
+    }
+
+    /// Returns 0.0 (spread/closed) -> 1.0 (pinched/open) smoothly with natural pauses.
+    private func animationProgress(at time: TimeInterval) -> CGFloat {
+        if reduced { return 0.72 }
+        let cycle = time.truncatingRemainder(dividingBy: 3.8)
+        func smoothstep(_ t: Double) -> Double {
+            let x = max(0, min(1, t))
+            return x * x * (3 - 2 * x)
+        }
+        if cycle < 0.45 { return 0 }
+        if cycle < 1.35 { return CGFloat(smoothstep((cycle - 0.45) / 0.90)) }
+        if cycle < 2.35 { return 1 }
+        if cycle < 3.25 { return CGFloat(1.0 - smoothstep((cycle - 2.35) / 0.90)) }
+        return 0
+    }
+
+    private func trackpadPane(progress: CGFloat) -> some View {
+        let isDark = colorScheme == .dark
+        let wide: [CGPoint] = [
+            CGPoint(x: 0.25, y: 0.72), // thumb
+            CGPoint(x: 0.40, y: 0.28), // index
+            CGPoint(x: 0.56, y: 0.22), // middle
+            CGPoint(x: 0.73, y: 0.30)  // ring
+        ]
+        let tight: [CGPoint] = [
+            CGPoint(x: 0.44, y: 0.58),
+            CGPoint(x: 0.48, y: 0.46),
+            CGPoint(x: 0.54, y: 0.44),
+            CGPoint(x: 0.60, y: 0.48)
+        ]
+        return GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(isDark ? 0.16 : 0.12), lineWidth: 1)
+                    }
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+                    .padding(7)
+
+                ForEach(0..<4, id: \.self) { i in
+                    let px = (wide[i].x + (tight[i].x - wide[i].x) * progress) * w
+                    let py = (wide[i].y + (tight[i].y - wide[i].y) * progress) * h
+                    ZStack {
+                        Circle()
+                            .fill(Color.accentColor.opacity(0.20 + 0.14 * progress))
+                            .frame(width: 22, height: 22)
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 11, height: 11)
+                            .overlay {
+                                Circle().strokeBorder(Color.white.opacity(0.75), lineWidth: 1.2)
+                            }
+                    }
+                    .position(x: px, y: py)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func desktopPane(progress: CGFloat) -> some View {
+        let isDark = colorScheme == .dark
+        let cardScale = 0.84 + 0.16 * progress
+        let cardOpacity = Double(0.10 + 0.90 * progress)
+        return GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: isDark
+                                ? [Color.accentColor.opacity(0.28), Color.indigo.opacity(0.22), Color.black.opacity(0.42)]
+                                : [Color.accentColor.opacity(0.26), Color.cyan.opacity(0.16), Color.primary.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(isDark ? 0.16 : 0.12), lineWidth: 1)
+                    }
+
+                // Miniature menu bar
+                HStack(spacing: 4) {
+                    Capsule().fill(Color.white.opacity(isDark ? 0.25 : 0.55)).frame(width: 16, height: 3)
+                    Spacer()
+                    Circle().fill(Color.white.opacity(isDark ? 0.25 : 0.55)).frame(width: 3, height: 3)
+                    Circle().fill(Color.white.opacity(isDark ? 0.25 : 0.55)).frame(width: 3, height: 3)
+                }
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 7)
+
+                // Emerging OVIA launcher glass window
+                VStack(spacing: 6) {
+                    Capsule()
+                        .fill(Color.primary.opacity(isDark ? 0.28 : 0.16))
+                        .frame(width: 44, height: 6)
+                    VStack(spacing: 5) {
+                        ForEach(0..<3, id: \.self) { row in
+                            HStack(spacing: 6) {
+                                ForEach(0..<5, id: \.self) { col in
+                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                        .fill(Color.accentColor.opacity(0.45 + 0.1 * Double((row + col) % 4)))
+                                        .frame(width: 9, height: 9)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(isDark ? Color.black.opacity(0.42) : Color.white.opacity(0.76))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(Color.white.opacity(isDark ? 0.22 : 0.65), lineWidth: 0.8)
+                        }
+                }
+                .scaleEffect(cardScale)
+                .opacity(cardOpacity)
+                .offset(y: -4 + 2 * (1 - progress))
+
+                // Miniature Dock
+                HStack(spacing: 4) {
+                    ForEach(0..<6, id: \.self) { i in
+                        RoundedRectangle(cornerRadius: 2.2, style: .continuous)
+                            .fill(i == 1 ? Color.accentColor : Color.white.opacity(isDark ? 0.45 : 0.82))
+                            .frame(width: 7, height: 7)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background {
+                    Capsule()
+                        .fill(isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.46))
+                }
+                .frame(width: w, height: h, alignment: .bottom)
+                .padding(.bottom, 6)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -316,17 +549,23 @@ private struct DataBackupsSettingsTab: View {
                 Toggle(tr("Automatic backups"), isOn: p.backup)
                 SettingsActionGrid(preferredColumns: 3, fallbackColumns: 2, items: [
                     .init(tr("Back up now")) { host.backup() },
-                    .init(tr("Import preset…"), icon: .importFile, disabled: s.editing) { host.importPreset() },
-                    .init(tr("Export preset…"), icon: .exportFile, disabled: s.editing) { host.exportPreset() }
+                    .init(tr("Import preset"), icon: .importFile, disabled: s.editing) { host.importPreset() },
+                    .init(tr("Export preset"), icon: .exportFile, disabled: s.editing) { host.exportPreset() }
                 ])
-                LabeledContent(tr("Restore a snapshot…")) {
-                    SnapshotMenu(
-                        title: tr("Select snapshot…"),
-                        items: s.history.map { file in
-                            (snapshotLabel(file), { host.restore(file) })
-                        }
-                    )
-                    .disabled(s.editing || s.history.isEmpty)
+                LabeledContent(tr("Restore a snapshot")) {
+                    HStack(spacing: 8) {
+                        SnapshotMenu(
+                            title: tr("Select snapshot"),
+                            items: s.history.map { file in
+                                (snapshotLabel(file), { host.restore(file) })
+                            }
+                        )
+                        .disabled(s.editing || s.history.isEmpty)
+                        Button(tr("Clear")) { host.clearHistory() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.regular)
+                            .disabled(s.editing || s.history.isEmpty)
+                    }
                 }
             }
             Section(tr("App folders")) {
@@ -344,7 +583,7 @@ private struct DataBackupsSettingsTab: View {
                     }
                 }
                 SettingsActionGrid(preferredColumns: 3, fallbackColumns: 2, items: [
-                    .init(tr("Add folder…"), icon: .folder) { host.pickRoot() },
+                    .init(tr("Add folder"), icon: .folder) { host.pickRoot() },
                     .init(tr("Rescan apps"), icon: .refresh) { s.index.rescan() },
                     .init(tr("Clear icon cache"), icon: cacheCleared ? .done : nil) {
                         s.index.clearCache()
@@ -360,14 +599,14 @@ private struct DataBackupsSettingsTab: View {
             }
             Section {
                 SettingsActionGrid(preferredColumns: 2, fallbackColumns: 2, items: [
-                    .init(tr("Restore default preferences…")) {
-                        guard host.confirm(tr("Reset preferences and shortcuts? Layouts, app folders and login items are kept.")) else { return }
+                    .init(tr("Restore default preferences")) {
+                        guard host.confirm(tr("Reset preferences and shortcuts? Layouts, app folders and login items are kept."), confirmTitle: tr("Restore Defaults")) else { return }
                         var defaults = Preferences()
                         defaults.roots = s.prefs.roots
                         setLanguage(defaults.language)
                         s.state.preferences = defaults
                     },
-                    .init(tr("Restore factory settings…"), role: .destructive) { host.factoryReset() }
+                    .init(tr("Restore factory settings")) { host.factoryReset() }
                 ])
                 .disabled(s.editing)
             }
@@ -390,15 +629,29 @@ private struct DataBackupsSettingsTab: View {
 // MARK: - 6. 关于
 
 private struct AboutSettingsTab: View {
+    @Environment(\.displayScale) private var displayScale
+
     var body: some View {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "1.0.0"
         let build = info?["CFBundleVersion"] as? String ?? "1"
         ScrollView {
             VStack(spacing: 12) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 112, height: 112)
-                Image(nsImage: Brand.wordmark).renderingMode(.template).resizable()
-                    .scaledToFit().frame(width: 168, height: 64).accessibilityLabel("OVIA")
+                if let icon = Brand.appIcon(points: 112, scale: displayScale) {
+                    Image(decorative: icon, scale: displayScale)
+                        .resizable()
+                        .interpolation(.high)
+                        .antialiased(true)
+                        .frame(width: 112, height: 112)
+                } else {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .antialiased(true)
+                        .frame(width: 112, height: 112)
+                }
+                OVIAWordmarkView()
+                    .frame(width: 168, height: 64)
                 Text(tr("Version") + " \(version) (\(build))").foregroundStyle(.secondary)
                 Text(tr("An offline app launcher for macOS."))
             }
@@ -463,13 +716,15 @@ struct SettingsAction: View {
     let icon: OVIAIcon.Glyph?
     let role: ButtonRole?
     let fullWidth: Bool
+    let fixedWidth: CGFloat?
     let action: () -> Void
 
-    init(_ title: String, icon: OVIAIcon.Glyph? = nil, role: ButtonRole? = nil, fullWidth: Bool = true, action: @escaping () -> Void) {
+    init(_ title: String, icon: OVIAIcon.Glyph? = nil, role: ButtonRole? = nil, fullWidth: Bool = true, fixedWidth: CGFloat? = nil, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.role = role
         self.fullWidth = fullWidth
+        self.fixedWidth = fixedWidth
         self.action = action
     }
 
@@ -477,7 +732,7 @@ struct SettingsAction: View {
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let widest = items.map { item -> CGFloat in
             let textW = ceil((item.title as NSString).size(withAttributes: [.font: font]).width)
-            return textW + (item.icon != nil ? 21 : 0) + 16
+            return textW + (item.icon != nil ? 21 : 0) + 26
         }.max() ?? 80
         let cols = CGFloat(max(1, columns))
         return widest * cols + spacing * max(0, cols - 1)
@@ -491,10 +746,11 @@ struct SettingsAction: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .frame(maxWidth: (fullWidth || fixedWidth != nil) ? .infinity : nil)
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
+        .frame(width: fixedWidth)
     }
 }
 

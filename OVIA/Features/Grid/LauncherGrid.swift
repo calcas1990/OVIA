@@ -12,8 +12,13 @@ struct GridCapacity: PreferenceKey {
 struct LauncherGrid<IconContent: View, MenuContent: View>: View {
     let layout: Layout
     let quick: Bool
+    var isEditing: Bool = false
     let fullScreen: Bool
     var horizontalInset: CGFloat = 0
+    var fullScreenBlock: FullScreenBlockMetrics? = nil
+    var quickPadding: CGSize = .zero
+    var quickTargetSize: CGSize? = nil
+    var quickDockSide: DockSide = .bottom
     let showNames: Bool
     let showDots: Bool
     let fontSize: Double
@@ -31,6 +36,7 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
     let rename: (UUID, String) -> Void
     let files: ([URL], Placement) -> Void
     let newFolderName: String
+    var removeQuick: ((UUID) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var systemReduced
     @Environment(\.oviaReduceMotion) private var appReduced
@@ -38,6 +44,7 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
     @State private var folderPage = 0
     @State private var anchor: UnitPoint = .center
     @State private var previewFolder: Tile?
+    @State private var draggingOutOfFolder = false
     @State private var jiggling = false
 
     var reduced: Bool { systemReduced || appReduced }
@@ -48,10 +55,10 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
             let active = previewFolder ?? layout.pages.joined().first { $0.id == folder && $0.isFolder }
             ZStack {
                 GridDeck(host: self, container: nil, horizontalInset: horizontalInset, page: $page, anchor: $anchor,
-                         previewFolder: $previewFolder, jiggling: $jiggling)
-                    .opacity(active == nil ? 1 : 0.26)
-                    .accessibilityHidden(active != nil)
-                if active != nil && previewFolder == nil {
+                         previewFolder: $previewFolder, draggingOutOfFolder: $draggingOutOfFolder, jiggling: $jiggling)
+                    .opacity(active == nil || draggingOutOfFolder ? 1 : 0.26)
+                    .accessibilityHidden(active != nil && !draggingOutOfFolder)
+                if active != nil && previewFolder == nil && !draggingOutOfFolder {
                     DragSpace(action: { folder = nil })
                 }
                 if let active {
@@ -65,7 +72,7 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
                                       rename: rename)
                             .padding(.horizontal, 22)
                         GridDeck(host: self, container: active, horizontalInset: 22, page: $folderPage, anchor: $anchor,
-                                 previewFolder: $previewFolder, jiggling: $jiggling)
+                                 previewFolder: $previewFolder, draggingOutOfFolder: $draggingOutOfFolder, jiggling: $jiggling)
                     }
                     .padding(.vertical, 18)
                     .frame(width: width, height: height)
@@ -77,15 +84,25 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
                             Color.clear.glassEffect(.regular, in: shape)
                         }
                     }
+                    // When dragging an app out of the folder, collapse the folder visually while keeping
+                    // its InputView mounted until drop/cancel so AppKit never aborts the in-window drag.
+                    .opacity(draggingOutOfFolder ? 0 : 1)
+                    .scaleEffect(draggingOutOfFolder ? 0.22 : 1, anchor: anchor)
+                    .allowsHitTesting(!draggingOutOfFolder)
                     .transition(reduced ? .identity : .scale(scale: 0.22, anchor: anchor).combined(with: .opacity))
                     .id(active.id)
                 }
             }
             .animation(motion, value: active?.id)
+            .animation(motion, value: draggingOutOfFolder)
             .onChange(of: active?.id) { _, _ in folderPage = 0 }
-            .onChange(of: folder) { _, _ in selection = [] }
+            .onChange(of: folder) { _, newValue in
+                selection = []
+                if newValue == nil { draggingOutOfFolder = false }
+            }
             .onChange(of: layout.pages) { _, _ in
                 if folder != nil, active == nil {
+                    draggingOutOfFolder = false
                     folder = nil
                 }
             }
@@ -226,7 +243,7 @@ private struct PageDotsBar: View {
                         Circle().frame(width: 6, height: 6).opacity(0.28 + 0.64 * max(0, 1 - abs(Double(index) - Double(progress))))
                             .frame(width: 17, height: 20).contentShape(Rectangle())
                     }
-                    .accessibilityLabel("\(tr("Page")) \(index + 1) / \(total)")
+                    .accessibilityLabel(String(format: tr("Page %d of %d"), index + 1, total))
                     .accessibilityAddTraits(active == index ? .isSelected : [])
                 }
             }
@@ -248,58 +265,119 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
     @Binding var page: Int
     @Binding var anchor: UnitPoint
     @Binding var previewFolder: Tile?
+    @Binding var draggingOutOfFolder: Bool
     @Binding var jiggling: Bool
     @Environment(\.colorScheme) private var colorScheme
     @State private var prior: GridMetrics?
     @State private var drag: GridDrop?
     @State private var hovered: UUID?
     @State private var pressed: UUID?
+    @State private var hoveredBadge: UUID?
+    @State private var pressedBadge: UUID?
     @State private var lifted: [UUID] = []
+    @State private var dragTrailingBlankPage = false
     @StateObject private var swipeOffset = SwipeOffsetModel()
 
-    private var covered: Bool { container == nil && (host.folder != nil || previewFolder != nil) }
+    private var covered: Bool { container == nil && !draggingOutOfFolder && (host.folder != nil || previewFolder != nil) }
 
     var body: some View {
         GeometryReader { proxy in
+            let fsBlock = container == nil ? host.fullScreenBlock : nil
             let showDots = host.showDots && !host.quick
             let viewportW = max(1, proxy.size.width)
-            let contentW = max(1, viewportW - horizontalInset * 2)
+            let contentW = fsBlock?.contentWidth ?? max(1, viewportW - horizontalInset * 2)
             let insets = host.fullScreen ? GridInsets.fullScreen(for: proxy.size) : GridInsets.window(for: proxy.size)
-            let dotsAreaH: CGFloat = showDots ? 24 + insets.dotsBottom : 0
+            let dotsTopPad: CGFloat = container == nil ? max(6, insets.bottomGap * 0.28) : 0
+            let dotsBotPad: CGFloat = container == nil ? insets.dotsBottom : 0
+            let dotsAreaH: CGFloat = showDots ? (container == nil ? dotsTopPad + 22 + dotsBotPad : 24) : 0
             let gridAvailW = contentW
-            let gridAvailH = max(1, proxy.size.height - (!host.quick ? (container == nil ? dotsAreaH : (showDots ? 24 : 0)) : 0))
-            let size = CGSize(width: gridAvailW, height: gridAvailH)
+            let gridAvailH = fsBlock?.gridHeight ?? max(1, proxy.size.height - (!host.quick ? dotsAreaH : 0))
+            let size: CGSize = {
+                if host.quick, let target = host.quickTargetSize, target.width > 1, target.height > 1 {
+                    return target
+                }
+                return CGSize(width: gridAvailW, height: gridAvailH)
+            }()
             let pages = container.map { [$0.children.map { Tile(id: $0) }] } ?? host.layout.pages
             let layout = effectiveLayout
             let baseCaption: CGFloat = host.showNames && !host.quick ? ceil(host.fontSize * 1.45) + 6 : 0
-            let metrics = GridMetrics(
+            let quickCount = host.quick ? max(1, pages.first?.count ?? 0) : nil
+            let metrics = fsBlock?.gridMetrics ?? GridMetrics(
                 size: size,
                 layout: layout,
                 caption: baseCaption,
                 previous: prior,
-                quickCount: host.quick ? pages.first?.count : nil,
+                quickCount: quickCount,
+                quickPadding: host.quick ? host.quickPadding : .zero,
                 fullScreen: host.fullScreen
             )
-            let slices = GridSlice.split(pages, capacity: metrics.columns * metrics.rows)
+            let baseSlices = GridSlice.split(pages, capacity: metrics.columns * metrics.rows)
+            let lastBaseHasItems = baseSlices.last?.items.contains(where: { !$0.isGap }) ?? false
+            // In unlocked Main-Canvas Organize Mode (`host.isEditing`), ALWAYS expose 1 trailing blank page
+            // whenever the last page has at least 1 item so users can scroll onto it with mouse wheel/trackpad;
+            // outside Organize Mode, spawn a trailing blank page on demand during edge-hold dragging.
+            let hasOrganizeTrailingBlank = host.isEditing && container == nil && !host.quick && !host.layout.locked && lastBaseHasItems
+            let showTrailingBlank = hasOrganizeTrailingBlank
+                || (dragTrailingBlankPage && container == nil && !host.quick && !host.layout.locked && lastBaseHasItems)
+            let slices = showTrailingBlank
+                ? baseSlices + [GridSlice(logicalPage: pages.count, start: 0, items: [])]
+                : baseSlices
             let current = min(max(0, page), slices.count - 1)
             let slice = slices[current]
-            let input = surface(metrics, size, slices, current)
+            let input = surface(metrics, size, slices, baseSlicesCount: baseSlices.count, hasOrganizeTrailingBlank: hasOrganizeTrailingBlank, current: current)
 
             VStack(spacing: 0) {
                 if host.quick {
                     let gap = max(0, metrics.width - metrics.icon)
-                    let contentH = CGFloat(metrics.rows) * metrics.icon + CGFloat(max(0, metrics.rows - 1)) * gap
-                    ScrollViewReader { reader in
-                        ScrollView(.vertical) {
-                            quickGrid(slice.items, metrics, gap: gap)
-                                .frame(width: size.width, height: max(size.height, contentH))
-                                .overlay { input }
+                    let contentH = CGFloat(metrics.rows) * metrics.icon + CGFloat(max(0, metrics.rows - 1)) * gap + host.quickPadding.height * 2
+                    let needsScroll = contentH > size.height + 0.5
+                    if needsScroll {
+                        // Overflow: keep GridInput.InputView OUTSIDE SwiftUI ScrollView while clipping
+                        // the scroll viewport strictly inside the glass body above/aside the pointer arrow
+                        // so scrolled icons never bleed outside the glass contour onto the Dock.
+                        let arrowPad = QuickPanelPositioner.arrowHeight
+                        let topClip: CGFloat = 6
+                        let bottomClip: CGFloat = host.quickDockSide == .bottom ? arrowPad + 6 : 6
+                        let leadClip: CGFloat = host.quickDockSide == .left ? arrowPad + 4 : 4
+                        let trailClip: CGFloat = host.quickDockSide == .right ? arrowPad + 4 : 4
+                        let clipW = max(40, size.width - leadClip - trailClip)
+                        let clipH = max(40, size.height - topClip - bottomClip)
+                        ZStack(alignment: .topLeading) {
+                            ScrollViewReader { reader in
+                                ScrollView(.vertical) {
+                                    quickScrollableGrid(slice.items, metrics, gap: gap)
+                                        .padding(.top, max(8, host.quickPadding.height - topClip))
+                                        .padding(.bottom, max(12, host.quickPadding.height))
+                                        .frame(width: size.width,
+                                               height: max(clipH, contentH - topClip),
+                                               alignment: .top)
+                                        .offset(x: -leadClip)
+                                }
+                                .scrollBounceBehavior(.always, axes: .vertical)
+                                .scrollIndicators(.never)
+                                .frame(width: clipW, height: clipH)
+                                .clipShape(RoundedRectangle(cornerRadius: max(12, QuickPanelPositioner.cornerRadius - 5), style: .continuous))
+                                .offset(x: leadClip, y: topClip)
+                                .onChange(of: host.selection) { _, ids in
+                                    if let id = ids.last { withAnimation(host.motion) { reader.scrollTo(id) } }
+                                }
+                            }
+                            input
+                                .frame(width: size.width, height: size.height)
+                                .transaction { $0.animation = nil }
                         }
-                        .scrollBounceBehavior(.always, axes: .vertical)
-                        .scrollIndicators(.never)
-                        .onChange(of: host.selection) { _, ids in
-                            if let id = ids.last { withAnimation(host.motion) { reader.scrollTo(id) } }
+                        .frame(width: size.width, height: size.height)
+                    } else {
+                        // Direct coordinate positioning (ZERO NSScrollView / NSClipView) so live 1→5 column
+                        // and 1→2 row expansions never clip the rightmost icon during NSEventTrackingRunLoopMode.
+                        ZStack(alignment: .topLeading) {
+                            quickDirectGrid(slice.items, metrics)
+                                .frame(width: size.width, height: size.height)
+                            input
+                                .frame(width: size.width, height: size.height)
+                                .transaction { $0.animation = nil }
                         }
+                        .frame(width: size.width, height: size.height)
                     }
                 } else {
                     let pageStride = min(viewportW, size.width + horizontalInset)
@@ -329,8 +407,8 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
                             pageStride: pageStride,
                             turn: turn
                         )
-                        .padding(.top, container == nil ? max(8, insets.bottomGap * 0.4) : 0)
-                        .padding(.bottom, container == nil ? max(12, insets.dotsBottom * 0.7) : 0)
+                        .padding(.top, fsBlock?.dotsTopGap ?? (container == nil ? max(6, insets.bottomGap * 0.28) : 0))
+                        .padding(.bottom, fsBlock != nil ? 0 : (container == nil ? insets.dotsBottom : 0))
                         .allowsHitTesting(!covered)
                         .frame(maxWidth: .infinity)
                         .background {
@@ -338,6 +416,9 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
                                 DragSpace(action: covered ? { host.folder = nil } : host.fullScreen ? host.blank : nil)
                             }
                         }
+                    }
+                    if fsBlock != nil {
+                        Spacer(minLength: 0)
                     }
                 }
             }
@@ -348,6 +429,16 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
             }
             .onChange(of: slices.count) { _, _ in
                 if page != current { page = current }
+            }
+            .onChange(of: lifted) { _, newLifted in
+                if newLifted.isEmpty && drag == nil && dragTrailingBlankPage {
+                    dragTrailingBlankPage = false
+                }
+            }
+            .onChange(of: drag) { _, newDrag in
+                if lifted.isEmpty && newDrag == nil && dragTrailingBlankPage {
+                    dragTrailingBlankPage = false
+                }
             }
         }
     }
@@ -377,9 +468,28 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
         .animation(host.motion, value: drag)
     }
 
-    private func quickGrid(_ items: [Tile], _ m: GridMetrics, gap: CGFloat) -> some View {
+    private func quickDirectGrid(_ items: [Tile], _ m: GridMetrics) -> some View {
+        let positions = drag?.positions(in: items)
+        let quickMotion: Animation? = host.reduced ? nil : .spring(duration: 0.16, bounce: 0)
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, tile in
+                let p = m.iconCenter(positions?[i] ?? i)
+                cell(tile, m, isGroupTarget: false, jigglePhase: Double(i % 4) * 0.08)
+                    .frame(width: m.icon, height: m.icon)
+                    .position(x: p.x, y: p.y)
+                    .id(tile.id)
+            }
+        }
+        .animation(quickMotion, value: items)
+        .animation(quickMotion, value: drag)
+        .animation(quickMotion, value: m)
+    }
+
+    private func quickScrollableGrid(_ items: [Tile], _ m: GridMetrics, gap: CGFloat) -> some View {
         let positions = drag?.positions(in: items)
         let columns = Array(repeating: GridItem(.fixed(m.icon), spacing: gap), count: m.columns)
+        let quickMotion: Animation? = host.reduced ? nil : .spring(duration: 0.16, bounce: 0)
         return LazyVGrid(columns: columns, spacing: gap) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, tile in
                 let from = m.iconCenter(i)
@@ -390,8 +500,8 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
                     .id(tile.id)
             }
         }
-        .animation(host.motion, value: items)
-        .animation(host.motion, value: drag)
+        .animation(quickMotion, value: items)
+        .animation(quickMotion, value: drag)
     }
 
     @ViewBuilder private func cell(_ tile: Tile, _ m: GridMetrics, isGroupTarget: Bool, jigglePhase: Double) -> some View {
@@ -401,6 +511,7 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
             let title = tile.isFolder ? tile.name : host.label(tile.id)
             let selected = host.selection.contains(tile.id)
             let isLifted = lifted.contains(tile.id)
+            let showQuickRemoveBadge = host.isEditing && !host.layout.locked && !isLifted
             let raising: CGFloat = isGroupTarget ? 1.06 : (pressed == tile.id ? 0.94 : hovered == tile.id ? 1.04 : 1)
             VStack(spacing: host.showNames && !host.quick ? 5 : 0) {
                 ZStack {
@@ -430,6 +541,18 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
                     value: jiggling
                 )
                 .animation(host.motion, value: raising)
+                .overlay {
+                    if showQuickRemoveBadge {
+                        QuickOrganizeBadge(
+                            kind: .remove,
+                            isPressed: pressedBadge == tile.id,
+                            isHovered: hoveredBadge == tile.id
+                        )
+                        .offset(x: m.icon * 0.5 - QuickOrganizeBadge.cornerCenterInset,
+                                y: -m.icon * 0.5 + QuickOrganizeBadge.cornerCenterInset)
+                        .allowsHitTesting(false)
+                    }
+                }
 
                 if host.showNames && !host.quick {
                     Text(title).lineLimit(1).truncationMode(.middle)
@@ -475,7 +598,12 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
 }
 
 private extension GridDeck {
-    func surface(_ m: GridMetrics, _ size: CGSize, _ slices: [GridSlice], _ current: Int) -> GridInput {
+    func surface(_ m: GridMetrics,
+                 _ size: CGSize,
+                 _ slices: [GridSlice],
+                 baseSlicesCount: Int,
+                 hasOrganizeTrailingBlank: Bool,
+                 current: Int) -> GridInput {
         let slice = slices[current]
         let items = slice.items
         let folders = Set(host.layout.pages.joined().filter(\.isFolder).map(\.id))
@@ -491,6 +619,8 @@ private extension GridDeck {
             caption: { $0.isFolder ? $0.name : host.label($0.id) },
             fontSize: host.fontSize,
             quick: host.quick,
+            canCrossWindowDrag: !host.quick && host.isEditing,
+            showQuickRemoveBadges: host.isEditing && !host.layout.locked,
             locked: host.layout.locked,
             obscured: covered,
             grouping: container == nil && !host.quick,
@@ -521,8 +651,50 @@ private extension GridDeck {
             key: { code in
                 keyboard(code, columns: m.columns, slices: slices, current: current)
             },
+            canTurnEdge: { step in
+                guard !host.quick else { return false }
+                if step < 0 {
+                    return current > 0
+                }
+                if step > 0 {
+                    if current < slices.count - 1 { return true }
+                    if current == baseSlicesCount - 1,
+                       !hasOrganizeTrailingBlank,
+                       !dragTrailingBlankPage,
+                       container == nil,
+                       !host.layout.locked {
+                        let moving = Set(lifted)
+                        let lastItems = slices.last?.items ?? []
+                        return lastItems.contains { !$0.isGap && !moving.contains($0.id) }
+                    }
+                }
+                return false
+            },
             pageBy: { step in
-                turn(current + step, slices.count)
+                let targetIdx = current + step
+                if step > 0,
+                   current == baseSlicesCount - 1,
+                   !hasOrganizeTrailingBlank,
+                   !dragTrailingBlankPage,
+                   container == nil,
+                   !host.quick,
+                   !host.layout.locked,
+                   (!lifted.isEmpty || drag != nil) {
+                    let moving = Set(lifted)
+                    let lastItems = slices.last?.items ?? []
+                    let hasRemainingItems = lastItems.contains { !$0.isGap && !moving.contains($0.id) }
+                    if hasRemainingItems {
+                        dragTrailingBlankPage = true
+                        turn(baseSlicesCount, baseSlicesCount + 1)
+                        return
+                    }
+                }
+                if dragTrailingBlankPage && !hasOrganizeTrailingBlank && targetIdx < baseSlicesCount {
+                    turn(targetIdx, slices.count)
+                    dragTrailingBlankPage = false
+                    return
+                }
+                turn(targetIdx, slices.count)
             },
             offset: { dx, dy in
                 guard !host.reduced else { return }
@@ -531,6 +703,9 @@ private extension GridDeck {
             },
             press: { pressed = $0 },
             hover: { hovered = $0 },
+            badgePress: { pressedBadge = $0 },
+            badgeHover: { hoveredBadge = $0 },
+            removeQuickItem: { id in host.removeQuick?(id) },
             jiggle: { jiggling = $0 },
             lifted: { ids in
                 lifted = ids
@@ -539,23 +714,28 @@ private extension GridDeck {
             preview: { drop in
                 drag = drop
                 guard container == nil else { return }
-                if let drop, drop.group, items.indices.contains(drop.hit.index), !drop.ids.isEmpty {
+                if !draggingOutOfFolder, let drop, drop.group, items.indices.contains(drop.hit.index), !drop.ids.isEmpty {
                     let tile = items[drop.hit.index]
                     anchor = point(drop.hit.index)
                     previewFolder = tile.isFolder ? tile :
                         Tile(id: drop.folderID, name: host.newFolderName, children: [tile.id] + drop.ids)
                 } else {
                     previewFolder = nil
-                    if drop != nil { host.folder = nil }
+                    if drop != nil && !draggingOutOfFolder { host.folder = nil }
                 }
             },
             exitFolder: { _, _ in
-                host.folder = nil
+                draggingOutOfFolder = true
+            },
+            finishFolderExit: { closeFolder in
+                draggingOutOfFolder = false
+                if closeFolder { host.folder = nil }
             },
             pinchDismiss: {
                 host.blank()
             },
             commit: { drop, urls in
+                dragTrailingBlankPage = false
                 let destination = drop.placement(in: slice, folder: container?.id, name: host.newFolderName)
                 if case .group(let id, _) = destination {
                     anchor = point(drop.hit.index)

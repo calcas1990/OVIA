@@ -26,49 +26,92 @@ struct MTTouch {
     var density: Float
 }
 
-/// Pure, hardware-independent state machine detecting radial thumb-and-three-fingers
-/// (4-contact primary path, 5-contact compatible) pinch/spread gestures.
+/// Read-only snapshot of macOS trackpad gestures that may conflict with OVIA's
+/// thumb-and-three-fingers pinch/spread gesture. OVIA never modifies system prefs.
+struct TrackpadGestureConflict: Equatable {
+    var systemAppsGestureEnabled: Bool
+    var showDesktopGestureEnabled: Bool
+
+    var hasAnyConflict: Bool {
+        systemAppsGestureEnabled || showDesktopGestureEnabled
+    }
+}
+
+/// Pure, hardware-independent state machine detecting radial 3-, 4-, or 5-finger
+/// pinch/spread gestures with continuous spread progress for crisp interactive dismissal.
+/// Three-finger input uses stricter radial dominance to avoid colliding with system
+/// three-finger drag, Spaces swipe, or Mission Control.
 struct TrackpadPinchDetector {
     enum Action: Equatable {
         case open
         case close
     }
 
-    static let minFingers = 4
-    static let resetFingers = 3
-    static let pinchCloseRatio: Float = 0.72
-    static let pinchOpenRatio: Float = 1.32
-    static let minSpreadDelta: Float = 0.08
-    static let radialDominance: Float = 1.4
-    static let cooldown: TimeInterval = 0.55
+    enum Update: Equatable {
+        case none
+        case spreadProgress(Float)
+        case spreadCancelled
+        case action(Action)
+    }
+
+    static let minFingers = 3
+    static let resetFingers = 2
+    static let pinchCloseRatio: Float = 0.82
+    static let pinchCloseRatioThree: Float = 0.76
+    static let pinchOpenRatio: Float = 1.20
+    static let minSpreadDeltaFourFive: Float = 0.045
+    static let minSpreadDeltaThree: Float = 0.065
+    static let radialDominanceFourFive: Float = 1.35
+    static let radialDominanceThree: Float = 1.80
+    static let threeFingerConfirmRequired = 2
+    static let cooldown: TimeInterval = 0.28
 
     private var armed = true
     private var lastTrigger: TimeInterval = -.infinity
     private var baselineSpread: Float?
     private var baselineCentroid: (x: Float, y: Float)?
+    private var baselineCount: Int?
+    private var threeFingerDirection: Int = 0
+    private var threeFingerConfirmFrames: Int = 0
+    private var reportingSpread = false
 
     mutating func reset() {
         armed = true
         baselineSpread = nil
         baselineCentroid = nil
+        baselineCount = nil
+        threeFingerDirection = 0
+        threeFingerConfirmFrames = 0
+        reportingSpread = false
     }
 
-    mutating func notifyUnderThreeFingers() {
+    mutating func notifyUnderResetFingers() -> Bool {
+        let wasSpreading = reportingSpread
         baselineSpread = nil
         baselineCentroid = nil
+        baselineCount = nil
+        threeFingerDirection = 0
+        threeFingerConfirmFrames = 0
+        reportingSpread = false
         armed = true
+        return wasSpreading
     }
 
-    mutating func process(points: [(x: Float, y: Float)], timestamp: TimeInterval) -> Action? {
+    mutating func processUpdate(points: [(x: Float, y: Float)], timestamp: TimeInterval) -> Update {
         guard points.count >= Self.minFingers else {
+            let wasSpreading = reportingSpread
             baselineSpread = nil
             baselineCentroid = nil
+            baselineCount = nil
+            threeFingerDirection = 0
+            threeFingerConfirmFrames = 0
+            reportingSpread = false
             if points.count < Self.resetFingers {
                 armed = true
             }
-            return nil
+            return wasSpreading ? .spreadCancelled : .none
         }
-        guard armed, timestamp - lastTrigger >= Self.cooldown else { return nil }
+        guard armed, timestamp - lastTrigger >= Self.cooldown else { return .none }
 
         let count = Float(points.count)
         var cx: Float = 0
@@ -85,32 +128,90 @@ struct TrackpadPinchDetector {
             totalDist += hypot(p.x - cx, p.y - cy)
         }
         let spread = totalDist / count
-        guard spread > 0.01 else { return nil }
+        guard spread > 0.01 else { return .none }
 
-        guard let baseSpread = baselineSpread, let baseCentroid = baselineCentroid else {
+        // Reset baseline whenever active finger count changes (e.g. 3↔4 or 4↔5)
+        // so landing/lifting one finger never causes a single-frame phantom radial jump.
+        guard let baseSpread = baselineSpread,
+              let baseCentroid = baselineCentroid,
+              baselineCount == points.count else {
+            let wasSpreading = reportingSpread
             baselineSpread = spread
             baselineCentroid = (cx, cy)
-            return nil
+            baselineCount = points.count
+            threeFingerDirection = 0
+            threeFingerConfirmFrames = 0
+            reportingSpread = false
+            return wasSpreading ? .spreadCancelled : .none
         }
+
+        let isThreeFinger = points.count == 3
+        let closeRatio = isThreeFinger ? Self.pinchCloseRatioThree : Self.pinchCloseRatio
+        let minDelta = isThreeFinger ? Self.minSpreadDeltaThree : Self.minSpreadDeltaFourFive
+        let dominance = isThreeFinger ? Self.radialDominanceThree : Self.radialDominanceFourFive
 
         let spreadDelta = spread - baseSpread
         let centroidShift = hypot(cx - baseCentroid.x, cy - baseCentroid.y)
-        guard abs(spreadDelta) > centroidShift * Self.radialDominance else { return nil }
+        guard abs(spreadDelta) > centroidShift * dominance else {
+            threeFingerDirection = 0
+            threeFingerConfirmFrames = 0
+            if reportingSpread {
+                reportingSpread = false
+                return .spreadCancelled
+            }
+            return .none
+        }
 
         let ratio = spread / baseSpread
-        if ratio <= Self.pinchCloseRatio && -spreadDelta >= Self.minSpreadDelta {
+        if ratio <= closeRatio && -spreadDelta >= minDelta {
+            if isThreeFinger {
+                threeFingerConfirmFrames = (threeFingerDirection == -1) ? threeFingerConfirmFrames + 1 : 1
+                threeFingerDirection = -1
+                guard threeFingerConfirmFrames >= Self.threeFingerConfirmRequired else { return .none }
+            }
             armed = false
             baselineSpread = nil
             baselineCentroid = nil
+            baselineCount = nil
+            threeFingerDirection = 0
+            threeFingerConfirmFrames = 0
+            reportingSpread = false
             lastTrigger = timestamp
-            return .open
+            return .action(.open)
         }
-        if ratio >= Self.pinchOpenRatio && spreadDelta >= Self.minSpreadDelta {
+        if ratio >= Self.pinchOpenRatio && spreadDelta >= minDelta {
+            if isThreeFinger {
+                threeFingerConfirmFrames = (threeFingerDirection == 1) ? threeFingerConfirmFrames + 1 : 1
+                threeFingerDirection = 1
+                guard threeFingerConfirmFrames >= Self.threeFingerConfirmRequired else { return .none }
+            }
             armed = false
             baselineSpread = nil
             baselineCentroid = nil
+            baselineCount = nil
+            threeFingerDirection = 0
+            threeFingerConfirmFrames = 0
+            reportingSpread = false
             lastTrigger = timestamp
-            return .close
+            return .action(.close)
+        }
+        threeFingerDirection = 0
+        threeFingerConfirmFrames = 0
+        if spreadDelta > 0.012 {
+            let ratioProgress = (ratio - 1.0) / (Self.pinchOpenRatio - 1.0)
+            let deltaProgress = spreadDelta / minDelta
+            let progress = max(0, min(1, min(ratioProgress, deltaProgress)))
+            if progress > 0.02 {
+                reportingSpread = true
+                return .spreadProgress(progress)
+            }
+        }
+        return .none
+    }
+
+    mutating func process(points: [(x: Float, y: Float)], timestamp: TimeInterval) -> Action? {
+        if case .action(let action) = processUpdate(points: points, timestamp: timestamp) {
+            return action
         }
         return nil
     }
@@ -187,10 +288,13 @@ private func trackpadContactCallback(
     _ timestamp: Double,
     _ frame: Int32
 ) -> Int32 {
-    guard count >= 4, let touchesPtr else {
-        if count < 3 {
-            sharedLock.withLock { state in
-                state.detector.notifyUnderThreeFingers()
+    guard count >= TrackpadPinchDetector.minFingers, let touchesPtr else {
+        if count < TrackpadPinchDetector.resetFingers {
+            let cancelOwner: TrackpadGestureEngine? = sharedLock.withLock { state in
+                state.detector.notifyUnderResetFingers() ? state.owner : nil
+            }
+            if let cancelOwner {
+                DispatchQueue.main.async { cancelOwner.onSpreadCancel?() }
             }
         }
         return 0
@@ -207,25 +311,34 @@ private func trackpadContactCallback(
         }
     }
 
-    guard points.count >= 4 else {
-        if points.count < 3 {
-            sharedLock.withLock { state in
-                state.detector.notifyUnderThreeFingers()
+    guard points.count >= TrackpadPinchDetector.minFingers else {
+        if points.count < TrackpadPinchDetector.resetFingers {
+            let cancelOwner: TrackpadGestureEngine? = sharedLock.withLock { state in
+                state.detector.notifyUnderResetFingers() ? state.owner : nil
+            }
+            if let cancelOwner {
+                DispatchQueue.main.async { cancelOwner.onSpreadCancel?() }
             }
         }
         return 0
     }
 
     let activePoints = points
-    let fired: (TrackpadPinchDetector.Action, TrackpadGestureEngine)? = sharedLock.withLock { state in
+    let outcome: (TrackpadPinchDetector.Update, TrackpadGestureEngine)? = sharedLock.withLock { state in
         guard let owner = state.owner else { return nil }
-        guard let action = state.detector.process(points: activePoints, timestamp: timestamp) else { return nil }
-        return (action, owner)
+        let update = state.detector.processUpdate(points: activePoints, timestamp: timestamp)
+        guard update != .none else { return nil }
+        return (update, owner)
     }
 
-    if let (action, owner) = fired {
+    if let (update, owner) = outcome {
         DispatchQueue.main.async {
-            owner.onAction?(action)
+            switch update {
+            case .action(let action): owner.onAction?(action)
+            case .spreadProgress(let progress): owner.onSpreadProgress?(CGFloat(progress))
+            case .spreadCancelled: owner.onSpreadCancel?()
+            case .none: break
+            }
         }
     }
     return 0
@@ -239,6 +352,8 @@ final class TrackpadGestureEngine {
     }
 
     var onAction: ((TrackpadPinchDetector.Action) -> Void)?
+    var onSpreadProgress: ((CGFloat) -> Void)?
+    var onSpreadCancel: (() -> Void)?
     private(set) var isAvailable = true
     private var enabled = false
     private var running = false
@@ -261,10 +376,63 @@ final class TrackpadGestureEngine {
         }
     }
 
+    /// Deep-links straight to System Settings → Trackpad → More Gestures, falling back to Trackpad root.
     static func openTrackpadGestureSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension") {
-            NSWorkspace.shared.open(url)
+        let moreGestures = URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension?MoreGestures")
+        if let moreGestures, NSWorkspace.shared.open(moreGestures) {
+            return
         }
+        if let fallback = URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension") {
+            NSWorkspace.shared.open(fallback)
+        }
+    }
+
+    /// Pure read-only conflict detector evaluated against macOS Dock and Multitouch preference dictionaries.
+    static func detectSystemConflicts(
+        dock: [String: Any],
+        builtInTrackpad: [String: Any],
+        bluetoothTrackpad: [String: Any]
+    ) -> TrackpadGestureConflict {
+        func boolValue(_ value: Any?, defaultValue: Bool) -> Bool {
+            if let b = value as? Bool { return b }
+            if let n = value as? NSNumber { return n.intValue != 0 }
+            return defaultValue
+        }
+        func intValue(_ value: Any?) -> Int? {
+            if let i = value as? Int { return i }
+            if let n = value as? NSNumber { return n.intValue }
+            return nil
+        }
+
+        let explicitApps = dock["showLaunchpadGestureEnabled"]
+        let fourBuiltIn = intValue(builtInTrackpad["TrackpadFourFingerPinchGesture"])
+        let fiveBuiltIn = intValue(builtInTrackpad["TrackpadFiveFingerPinchGesture"])
+        let fourBT = intValue(bluetoothTrackpad["TrackpadFourFingerPinchGesture"])
+        let fiveBT = intValue(bluetoothTrackpad["TrackpadFiveFingerPinchGesture"])
+        let anyPinchKeyPresent = [fourBuiltIn, fiveBuiltIn, fourBT, fiveBT].contains { $0 != nil }
+        let anyPinchEnabled = [fourBuiltIn, fiveBuiltIn, fourBT, fiveBT].contains { ($0 ?? 0) != 0 }
+
+        let systemAppsEnabled: Bool
+        if explicitApps != nil {
+            systemAppsEnabled = boolValue(explicitApps, defaultValue: true)
+        } else if anyPinchKeyPresent {
+            systemAppsEnabled = anyPinchEnabled
+        } else {
+            systemAppsEnabled = true
+        }
+
+        let showDesktopEnabled = boolValue(dock["showDesktopGestureEnabled"], defaultValue: true)
+        return TrackpadGestureConflict(
+            systemAppsGestureEnabled: systemAppsEnabled,
+            showDesktopGestureEnabled: showDesktopEnabled
+        )
+    }
+
+    static func currentSystemConflicts() -> TrackpadGestureConflict {
+        let dock = UserDefaults(suiteName: "com.apple.dock")?.dictionaryRepresentation() ?? [:]
+        let builtIn = UserDefaults.standard.persistentDomain(forName: "com.apple.AppleMultitouchTrackpad") ?? [:]
+        let bluetooth = UserDefaults.standard.persistentDomain(forName: "com.apple.driver.AppleBluetoothMultitouch.trackpad") ?? [:]
+        return detectSystemConflicts(dock: dock, builtInTrackpad: builtIn, bluetoothTrackpad: bluetooth)
     }
 
     deinit {

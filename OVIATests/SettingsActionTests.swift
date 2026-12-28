@@ -11,7 +11,7 @@ final class SettingsActionTests: XCTestCase {
             let topItems: [SettingsActionItem] = [
                 .init(tr("Organize Current Layout"), icon: .organize) {},
                 .init(tr("Start from Scratch"), icon: .add) {},
-                .init(tr("Edit Expanded Apps…"), icon: .panel) {}
+                .init(tr("Edit Expanded Apps"), icon: .panel) {}
             ]
             let grid = NSHostingView(rootView: SettingsActionGrid(preferredColumns: 3, fallbackColumns: 2, items: topItems))
             grid.frame = NSRect(x: 0, y: 0, width: 720 - 205 - 56, height: 120)

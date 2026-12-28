@@ -5,12 +5,35 @@ extension Notification.Name {
     static let oviaGridKey = Notification.Name("OVIAGridKey")
 }
 
+/// Process-local bridge carrying active in-app drag IDs across SwiftUI `.onDrag`
+/// and AppKit `NSDraggingSession` without depending on fragile `draggingSource` or
+/// lazy `NSItemProvider` pasteboard timing. External apps can never populate this.
+@MainActor
+final class InternalDragBridge {
+    static let shared = InternalDragBridge()
+    private(set) var activeIDs: [UUID] = []
+    var isLocalDragging = false
+
+    var isDraggingActive: Bool {
+        isLocalDragging || !activeIDs.isEmpty
+    }
+
+    func begin(ids: [UUID]) {
+        activeIDs = ids
+    }
+
+    func clear() {
+        activeIDs = []
+    }
+}
+
 struct GridDrop: Equatable {
     var hit: GridHit
     var group: Bool
     var groupHover: Bool = false
     var ids: [UUID]
     var folderID = UUID()
+    var externalFileCount: Int = 0
 }
 
 /// One native input surface per page/folder. Uses pure transparent app icons for
@@ -24,6 +47,8 @@ struct GridInput: NSViewRepresentable {
     var caption: (Tile) -> String
     var fontSize: Double
     var quick: Bool
+    var canCrossWindowDrag: Bool = false
+    var showQuickRemoveBadges: Bool = false
     var locked: Bool
     var obscured: Bool
     var grouping: Bool
@@ -33,14 +58,19 @@ struct GridInput: NSViewRepresentable {
     var dragImage: (Tile, CGFloat) -> NSImage?
     var tap: (Int?, NSEvent.ModifierFlags) -> Void
     var key: (Int) -> Bool
+    var canTurnEdge: (Int) -> Bool = { _ in true }
     var pageBy: (Int) -> Void
     var offset: (CGFloat, CGFloat) -> Void
     var press: (UUID?) -> Void
     var hover: (UUID?) -> Void
+    var badgePress: (UUID?) -> Void = { _ in }
+    var badgeHover: (UUID?) -> Void = { _ in }
+    var removeQuickItem: (UUID) -> Void = { _ in }
     var jiggle: (Bool) -> Void
     var lifted: ([UUID]) -> Void
     var preview: (GridDrop?) -> Void
     var exitFolder: (UUID, [UUID]) -> Void
+    var finishFolderExit: ((Bool) -> Void)? = nil
     var pinchDismiss: () -> Void
     var commit: (GridDrop, [URL]) -> Void
 
@@ -48,13 +78,23 @@ struct GridInput: NSViewRepresentable {
     func updateNSView(_ view: InputView, context: Context) { view.config = self }
 
     final class InputView: NSView, NSDraggingSource {
-        var config: GridInput
+        var config: GridInput {
+            didSet {
+                if config.pageIndex != oldValue.pageIndex {
+                    handlePageIndexChanged()
+                }
+            }
+        }
         private var down: NSEvent?
         private var pressed: UUID?
+        private var pressedBadge: UUID?
         private var longPress: DispatchWorkItem?
         private var keys: Any?
+        private var dragScrollMonitor: Any?
+        private weak var lastHandledDragScrollEvent: NSEvent?
         private var tracking: NSTrackingArea?
         private var swipe = GridSwipe()
+        private var dragWheel = GridDragWheel()
         private var dwell = GridHover()
         private var tracker = DragStateTracker()
         private var dragged: [UUID] = []
@@ -65,10 +105,12 @@ struct GridInput: NSViewRepresentable {
         private var dragIcon: NSImageView?
         private var grabOffset = CGPoint.zero
         private var dwellTimer: Timer?
+        private var crossDragEdgeTimer: Timer?
         private var lastPoint = CGPoint.zero
         private var originPage: Int?
         private var candidateID = UUID()
         private weak var receivingFolder: InputView?
+        private weak var receivingMainGrid: InputView?
         private var previewPoint: CGPoint?
         private var trackingSwipe = false
         private var verticalSwipe = false
@@ -79,6 +121,9 @@ struct GridInput: NSViewRepresentable {
             guard let view else { return }
             _ = cancel(in: view)
             if let input = view as? InputView {
+                input.pressedBadge = nil
+                input.config.badgePress(nil)
+                input.config.badgeHover(nil)
                 input.config.jiggle(false)
             }
             for sub in view.subviews {
@@ -91,6 +136,11 @@ struct GridInput: NSViewRepresentable {
             if let input = view as? InputView, input.floating != nil || input.inSession {
                 if input.inSession { return false }
                 input.tracker.cancel()
+                if let mainGrid = input.receivingMainGrid {
+                    mainGrid.clearDrop()
+                    input.receivingMainGrid = nil
+                    input.config.finishFolderExit?(false)
+                }
                 input.restorePage()
                 input.finishLocal()
                 input.config.lifted([])
@@ -101,10 +151,17 @@ struct GridInput: NSViewRepresentable {
             return view.subviews.contains { cancel(in: $0) }
         }
 
+        private static let acceptedDragTypes: [NSPasteboard.PasteboardType] = [
+            .string,
+            .fileURL,
+            NSPasteboard.PasteboardType("public.plain-text"),
+            NSPasteboard.PasteboardType("public.text")
+        ]
+
         init(_ config: GridInput) {
             self.config = config
             super.init(frame: .zero)
-            registerForDraggedTypes([.string, .fileURL])
+            registerForDraggedTypes(Self.acceptedDragTypes)
             setAccessibilityElement(false)
         }
 
@@ -112,6 +169,109 @@ struct GridInput: NSViewRepresentable {
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
+
+        var hasActiveDragScrollMonitor: Bool { dragScrollMonitor != nil }
+
+        deinit {
+            if let keys { NSEvent.removeMonitor(keys) }
+            if let dragScrollMonitor { NSEvent.removeMonitor(dragScrollMonitor) }
+            dwellTimer?.invalidate()
+            crossDragEdgeTimer?.invalidate()
+        }
+
+        private func startCrossDragEdgeTimerIfNeeded() {
+            guard !config.quick, floating == nil, crossDragEdgeTimer == nil else { return }
+            let timer = Timer(timeInterval: 0.04, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self, self.floating == nil, (!self.dragged.isEmpty || !self.urls.isEmpty),
+                          self.window?.isVisible == true else {
+                        timer.invalidate()
+                        if self?.crossDragEdgeTimer === timer { self?.crossDragEdgeTimer = nil }
+                        return
+                    }
+                    self.updateTarget(at: self.lastPoint)
+                }
+            }
+            crossDragEdgeTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+
+        private func stopCrossDragEdgeTimer() {
+            crossDragEdgeTimer?.invalidate()
+            crossDragEdgeTimer = nil
+        }
+
+        private func installDragScrollMonitor() {
+            guard !config.quick, dragScrollMonitor == nil else { return }
+            dragWheel.reset()
+            dragScrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self else { return event }
+                if self.handleDragScrollWheel(event) {
+                    return nil
+                }
+                return event
+            }
+        }
+
+        private func removeDragScrollMonitor() {
+            if let dragScrollMonitor {
+                NSEvent.removeMonitor(dragScrollMonitor)
+                self.dragScrollMonitor = nil
+            }
+            dragWheel.reset()
+            lastHandledDragScrollEvent = nil
+        }
+
+        private func handlePageIndexChanged() {
+            guard !config.quick else { return }
+            guard floating != nil || !dragged.isEmpty else { return }
+            tracker.reset()
+            receivingFolder?.clearDrop()
+            receivingFolder = nil
+            previewPoint = nil
+            target = nil
+            let expectedPage = config.pageIndex
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.config.pageIndex == expectedPage else { return }
+                if (self.floating != nil && self.receivingMainGrid == nil) || !self.dragged.isEmpty {
+                    self.updateTarget(at: self.lastPoint, allowEdgeTurn: false)
+                }
+            }
+        }
+
+        @discardableResult
+        private func handleDragScrollWheel(_ event: NSEvent) -> Bool {
+            if let mainGrid = receivingMainGrid {
+                return mainGrid.handleDragScrollWheel(event)
+            }
+            guard !config.quick,
+                  let window = self.window,
+                  (event.window == nil || event.window === window),
+                  (floating != nil || (!dragged.isEmpty && target != nil)) else {
+                return false
+            }
+            if lastHandledDragScrollEvent === event {
+                return true
+            }
+            lastHandledDragScrollEvent = event
+            let now = event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime
+            let isTrackpad = event.hasPreciseScrollingDeltas && !event.phase.isEmpty
+            let step = dragWheel.step(
+                dx: event.scrollingDeltaX,
+                dy: event.scrollingDeltaY,
+                began: event.phase.contains(.began),
+                endedOrCancelled: event.phase.contains(.ended) || event.phase.contains(.cancelled),
+                isMomentum: !event.momentumPhase.isEmpty,
+                isTrackpadGesture: isTrackpad,
+                now: now
+            )
+            if step != 0 {
+                dwell.reset()
+                tracker.reset()
+                config.pageBy(step)
+            }
+            return true
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -121,6 +281,16 @@ struct GridInput: NSViewRepresentable {
             guard let window else {
                 longPress?.cancel()
                 dwellTimer?.invalidate()
+                stopCrossDragEdgeTimer()
+                removeDragScrollMonitor()
+                pressedBadge = nil
+                config.badgePress(nil)
+                config.badgeHover(nil)
+                if floating != nil {
+                    InternalDragBridge.shared.isLocalDragging = false
+                }
+                receivingMainGrid?.clearDrop()
+                receivingMainGrid = nil
                 floating?.removeFromSuperview()
                 floating = nil
                 dragIcon = nil
@@ -170,8 +340,43 @@ struct GridInput: NSViewRepresentable {
             tracking = area
         }
 
+        private func quickScrollView() -> NSScrollView? {
+            guard config.quick, let root = window?.contentView else { return nil }
+            func find(in view: NSView) -> NSScrollView? {
+                if let sv = view as? NSScrollView { return sv }
+                for child in view.subviews {
+                    if let found = find(in: child) { return found }
+                }
+                return nil
+            }
+            return find(in: root)
+        }
+
+        private var quickScrollOffsetY: CGFloat {
+            guard config.quick, let sv = quickScrollView(), let doc = sv.documentView else { return 0 }
+            let clip = sv.contentView.bounds
+            if doc.isFlipped {
+                return max(0, clip.origin.y)
+            }
+            let maxOriginY = max(0, doc.bounds.height - clip.height)
+            return max(0, maxOriginY - clip.origin.y)
+        }
+
+        private func isWithinQuickVisibleViewport(_ locationInWindow: NSPoint) -> Bool {
+            guard config.quick, quickScrollView() != nil else { return true }
+            let raw = convert(locationInWindow, from: nil)
+            return raw.y >= 6 && raw.y <= max(6, bounds.height - 14)
+        }
+
+        private func gridPoint(fromWindow locationInWindow: NSPoint) -> CGPoint {
+            var point = convert(locationInWindow, from: nil)
+            point.y += quickScrollOffsetY
+            return point
+        }
+
         private func tileIndex(_ event: NSEvent) -> Int? {
-            let point = convert(event.locationInWindow, from: nil)
+            guard isWithinQuickVisibleViewport(event.locationInWindow) else { return nil }
+            let point = gridPoint(fromWindow: event.locationInWindow)
             let m = config.metrics
             let index = m.hit(point).index
             let center = m.iconCenter(index)
@@ -187,18 +392,79 @@ struct GridInput: NSViewRepresentable {
             return abs(point.x - center.x) <= halfWidth ? index : nil
         }
 
+        func quickRemoveBadgeCenter(for index: Int) -> CGPoint {
+            let m = config.metrics
+            let c = m.iconCenter(index)
+            let inset = QuickOrganizeBadge.cornerCenterInset
+            return CGPoint(x: c.x + m.icon * 0.5 - inset, y: c.y - m.icon * 0.5 + inset)
+        }
+
+        func quickRemoveBadgeIndex(at point: CGPoint, extraTolerance: CGFloat = 0) -> Int? {
+            guard config.showQuickRemoveBadges, !config.locked, !config.obscured else { return nil }
+            let halfHit = QuickOrganizeBadge.hitTargetSize * 0.5 + extraTolerance
+            var bestIndex: Int?
+            var bestDist = CGFloat.greatestFiniteMagnitude
+            for i in config.items.indices where !config.items[i].isGap {
+                let bc = quickRemoveBadgeCenter(for: i)
+                if abs(point.x - bc.x) <= halfHit && abs(point.y - bc.y) <= halfHit {
+                    let d = hypot(point.x - bc.x, point.y - bc.y)
+                    if d < bestDist {
+                        bestDist = d
+                        bestIndex = i
+                    }
+                }
+            }
+            return bestIndex
+        }
+
         override func mouseMoved(with event: NSEvent) {
+            guard isWithinQuickVisibleViewport(event.locationInWindow) else {
+                config.badgeHover(nil)
+                config.hover(nil)
+                return
+            }
+            let pt = gridPoint(fromWindow: event.locationInWindow)
+            if let badgeIdx = quickRemoveBadgeIndex(at: pt) {
+                config.badgeHover(config.items[badgeIdx].id)
+                config.hover(nil)
+                return
+            }
+            config.badgeHover(nil)
             config.hover(tileIndex(event).map { config.items[$0].id })
         }
 
-        override func mouseExited(with event: NSEvent) { config.hover(nil) }
+        override func mouseExited(with event: NSEvent) {
+            config.badgeHover(nil)
+            config.hover(nil)
+        }
 
         override func mouseDown(with event: NSEvent) {
             window?.makeFirstResponder(nil)
             down = event
+            let pt = gridPoint(fromWindow: event.locationInWindow)
+            if isWithinQuickVisibleViewport(event.locationInWindow),
+               let badgeIdx = quickRemoveBadgeIndex(at: pt) {
+                let badgeID = config.items[badgeIdx].id
+                pressedBadge = badgeID
+                pressed = nil
+                config.press(nil)
+                config.badgePress(badgeID)
+                return
+            }
+            pressedBadge = nil
+            config.badgePress(nil)
             guard let index = tileIndex(event) else {
-                if !config.quick && !config.obscured && config.insideFolderID == nil,
-                   window?.styleMask.contains(.resizable) == true {
+                if config.quick {
+                    // Expanded Mode panels are strictly locked in place and never manually dragged;
+                    // empty taps only clear selection or handle non-editing blank action.
+                    down = nil
+                    if !config.obscured {
+                        config.tap(nil, event.modifierFlags)
+                    }
+                    return
+                }
+                if !config.obscured && config.insideFolderID == nil &&
+                    window?.styleMask.contains(.resizable) == true {
                     down = nil
                     config.tap(nil, event.modifierFlags)
                     window?.performDrag(with: event)
@@ -221,6 +487,28 @@ struct GridInput: NSViewRepresentable {
         }
 
         override func mouseDragged(with event: NSEvent) {
+            if let activeBadge = pressedBadge {
+                if !config.locked,
+                   let down,
+                   hypot(event.locationInWindow.x - down.locationInWindow.x,
+                         event.locationInWindow.y - down.locationInWindow.y) >= 6 {
+                    // Pulling >= 6pt seamlessly transitions from `-` badge press into tile dragging!
+                    pressedBadge = nil
+                    config.badgePress(nil)
+                    config.badgeHover(nil)
+                    pressed = activeBadge
+                    tracker.beginPress(activeBadge)
+                    config.press(activeBadge)
+                    lift()
+                    track(event)
+                    return
+                }
+                let pt = gridPoint(fromWindow: event.locationInWindow)
+                let stillOnBadge = quickRemoveBadgeIndex(at: pt, extraTolerance: 4)
+                    .map { config.items[$0].id == activeBadge } ?? false
+                config.badgePress(stillOnBadge ? activeBadge : nil)
+                return
+            }
             if floating != nil { track(event); return }
             guard let down, hypot(event.locationInWindow.x - down.locationInWindow.x,
                                   event.locationInWindow.y - down.locationInWindow.y) >= 5 else { return }
@@ -233,10 +521,56 @@ struct GridInput: NSViewRepresentable {
         }
 
         override func mouseUp(with event: NSEvent) {
+            if let activeBadge = pressedBadge {
+                let pt = gridPoint(fromWindow: event.locationInWindow)
+                let commitRemove = quickRemoveBadgeIndex(at: pt, extraTolerance: 4)
+                    .map { config.items[$0].id == activeBadge } ?? false
+                pressedBadge = nil
+                down = nil
+                config.badgePress(nil)
+                config.badgeHover(nil)
+                if commitRemove {
+                    config.removeQuickItem(activeBadge)
+                }
+                return
+            }
             if floating != nil {
-                let point = convert(event.locationInWindow, from: nil)
-                let accepted = !config.locked && visibleRect.contains(point)
-                if accepted { updateTarget(at: point) }
+                if let mainGrid = receivingMainGrid {
+                    let mainPoint = mainGrid.convert(event.locationInWindow, from: nil)
+                    let inWindow = window?.contentView?.bounds.contains(event.locationInWindow) ?? false
+                    let accepted = !mainGrid.config.locked && (mainGrid.visibleRect.contains(mainPoint) || inWindow)
+                    if accepted { mainGrid.updateTarget(at: mainPoint) }
+                    let drop = mainGrid.target
+                    let commit = mainGrid.config.commit
+                    mainGrid.clearDrop()
+                    receivingMainGrid = nil
+                    originPage = nil
+                    tracker.enterDropping()
+                    finishLocal()
+                    config.lifted([])
+                    config.jiggle(false)
+                    clearDrop()
+                    if accepted, let drop {
+                        config.finishFolderExit?(true)
+                        commit(drop, [])
+                    } else {
+                        config.finishFolderExit?(false)
+                    }
+                    tracker.reset()
+                    return
+                }
+                let localViewPoint = convert(event.locationInWindow, from: nil)
+                let point = gridPoint(fromWindow: event.locationInWindow)
+                let insideSurface: Bool
+                if config.quick {
+                    insideSurface = visibleRect.insetBy(dx: -12, dy: -12).contains(localViewPoint)
+                } else if config.insideFolderID != nil {
+                    insideSurface = visibleRect.contains(localViewPoint)
+                } else {
+                    insideSurface = window?.contentView?.bounds.contains(event.locationInWindow) ?? visibleRect.contains(localViewPoint)
+                }
+                let accepted = !config.locked && insideSurface
+                if accepted { updateTarget(at: point, allowEdgeTurn: false) }
                 let destination = receivingFolder ?? self
                 let drop = destination.target
                 let commit = destination.config.commit
@@ -269,17 +603,21 @@ struct GridInput: NSViewRepresentable {
             longPress = nil
             down = nil
             pressed = nil
+            pressedBadge = nil
             config.press(nil)
+            config.badgePress(nil)
         }
 
         private func lift() {
+            stopCrossDragEdgeTimer()
             guard let down, let pressed, !config.locked,
                   let index = config.items.firstIndex(where: { $0.id == pressed }) else { return }
             let tile = config.items[index]
             let ids = config.selection.contains(pressed) ? config.selection : [pressed]
             let metric = config.metrics
             let center = metric.iconCenter(index)
-            let downLocal = convert(down.locationInWindow, from: nil)
+            let scrollY = quickScrollOffsetY
+            let downLocal = gridPoint(fromWindow: down.locationInWindow)
             // Keep exact grab offset so the icon never jumps to the cursor center.
             grabOffset = CGPoint(x: downLocal.x - center.x, y: downLocal.y - center.y)
 
@@ -289,7 +627,7 @@ struct GridInput: NSViewRepresentable {
 
             // Keep the pointer frame independent of the animated preview size.
             let ghost = NSView(frame: CGRect(x: center.x - liftedSide * 0.5,
-                                             y: center.y - liftedSide * 0.5,
+                                             y: center.y - scrollY - liftedSide * 0.5,
                                              width: liftedSide, height: liftedSide))
             let icon = NSImageView(image: image)
             icon.imageScaling = .scaleProportionallyUpOrDown
@@ -308,6 +646,8 @@ struct GridInput: NSViewRepresentable {
             floating = ghost
             dragged = ids
             lastPoint = downLocal
+            InternalDragBridge.shared.isLocalDragging = true
+            installDragScrollMonitor()
             longPress?.cancel()
             config.press(nil)
             config.lifted(ids)
@@ -317,38 +657,142 @@ struct GridInput: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     guard let self, self.floating != nil else { timer.invalidate(); return }
                     guard self.window?.isVisible == true else {
+                        self.receivingMainGrid?.clearDrop()
+                        self.receivingMainGrid = nil
                         self.finishLocal()
                         self.config.lifted([])
                         self.config.jiggle(false)
                         self.clearDrop()
                         return
                     }
-                    if self.bounds.contains(self.lastPoint) { self.updateTarget(at: self.lastPoint) }
+                    if let mainGrid = self.receivingMainGrid {
+                        let mainPt = self.convert(self.lastPoint, to: mainGrid)
+                        mainGrid.lastPoint = mainPt
+                        mainGrid.updateTarget(at: mainPt)
+                    } else if self.config.quick {
+                        if self.bounds.contains(CGPoint(x: self.lastPoint.x, y: self.lastPoint.y - self.quickScrollOffsetY)) {
+                            self.updateTarget(at: self.lastPoint)
+                        }
+                    } else if let surface = self.window?.contentView {
+                        let surfacePt = self.convert(self.lastPoint, to: surface)
+                        let tolerance: CGFloat = self.config.canCrossWindowDrag ? 2 : 32
+                        if surface.bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(surfacePt) {
+                            self.updateTarget(at: self.lastPoint)
+                        }
+                    } else if self.bounds.contains(self.lastPoint) {
+                        self.updateTarget(at: self.lastPoint)
+                    }
                 }
             }
             dwellTimer = timer
             RunLoop.main.add(timer, forMode: .common)
         }
 
+        private func findMainGrid(in view: NSView) -> InputView? {
+            if let input = view as? InputView, input.config.insideFolderID == nil { return input }
+            for child in view.subviews {
+                if let found = findMainGrid(in: child) { return found }
+            }
+            return nil
+        }
+
+        private func beginExternalSession(ids: [UUID], image: NSImage, contentViewFrame: CGRect, event: NSEvent) {
+            guard let surface = window?.contentView else { return }
+            let localFrame = convert(contentViewFrame, from: surface)
+            InternalDragBridge.shared.begin(ids: ids)
+            let item = NSDraggingItem(pasteboardWriter: ids.map(\.uuidString).joined(separator: ",") as NSString)
+            item.setDraggingFrame(localFrame, contents: image)
+            dragged = ids
+            tracker.enterCrossWindow(ids)
+            inSession = true
+            let session = beginDraggingSession(with: [item], event: event, source: self)
+            session.draggingFormation = .none
+        }
+
         private func track(_ event: NSEvent) {
             guard let ghost = floating else { return }
-            let point = convert(event.locationInWindow, from: nil)
+            let localViewPoint = convert(event.locationInWindow, from: nil)
+            let scrollY = quickScrollOffsetY
+            let point = CGPoint(x: localViewPoint.x, y: localViewPoint.y + scrollY)
             lastPoint = point
-            let centerX = point.x - grabOffset.x
-            let centerY = point.y - grabOffset.y
+            let centerX = localViewPoint.x - grabOffset.x
+            let centerY = localViewPoint.y - grabOffset.y
             let localFrame = CGRect(x: centerX - ghost.frame.width * 0.5, y: centerY - ghost.frame.height * 0.5,
                                     width: ghost.frame.width, height: ghost.frame.height)
             ghost.frame = convert(localFrame, to: ghost.superview)
 
-            let outsideMargin: CGFloat = config.insideFolderID != nil ? 22 : 0
-            let expandedBounds = bounds.insetBy(dx: -outsideMargin, dy: -outsideMargin)
-
-            if !expandedBounds.contains(point), let image = dragIcon?.image {
-                if let folderID = config.insideFolderID {
-                    tracker.exitFolder(from: folderID)
-                    config.exitFolder(folderID, dragged)
+            // Already exited a folder into the same window's main grid: keep smooth in-window tracking
+            // (and only promote to an NSDraggingSession on immortal mainGrid if leaving the window itself in Organize Mode).
+            if let mainGrid = receivingMainGrid {
+                if mainGrid.config.canCrossWindowDrag,
+                   let surface = window?.contentView,
+                   !surface.bounds.contains(event.locationInWindow),
+                   let image = dragIcon?.image {
+                    let dragIDs = dragged
+                    let winFrame = ghost.frame
+                    mainGrid.clearDrop()
+                    receivingMainGrid = nil
+                    finishLocal()
+                    clearDrop()
+                    config.lifted([])
+                    config.jiggle(false)
+                    config.finishFolderExit?(true)
+                    mainGrid.beginExternalSession(ids: dragIDs, image: image, contentViewFrame: winFrame, event: event)
+                    return
                 }
+                let mainPoint = mainGrid.convert(event.locationInWindow, from: nil)
+                mainGrid.lastPoint = mainPoint
+                mainGrid.updateTarget(at: mainPoint)
+                return
+            }
+
+            if let folderID = config.insideFolderID {
+                let expandedFolderBounds = bounds.insetBy(dx: -22, dy: -22)
+                if !expandedFolderBounds.contains(localViewPoint) {
+                    if let surface = window?.contentView,
+                       let mainGrid = findMainGrid(in: surface) {
+                        tracker.exitFolder(from: folderID)
+                        receivingMainGrid = mainGrid
+                        mainGrid.dragged = dragged
+                        mainGrid.candidateID = candidateID
+                        config.exitFolder(folderID, dragged)
+                        let mainPoint = mainGrid.convert(event.locationInWindow, from: nil)
+                        mainGrid.lastPoint = mainPoint
+                        mainGrid.updateTarget(at: mainPoint)
+                        return
+                    }
+                    if config.canCrossWindowDrag, let image = dragIcon?.image {
+                        tracker.exitFolder(from: folderID)
+                        config.exitFolder(folderID, dragged)
+                        InternalDragBridge.shared.begin(ids: dragged)
+                        let item = NSDraggingItem(pasteboardWriter: dragged.map(\.uuidString).joined(separator: ",") as NSString)
+                        item.setDraggingFrame(localFrame, contents: image)
+                        tracker.enterCrossWindow(dragged)
+                        finishLocal()
+                        clearDrop()
+                        config.jiggle(false)
+                        inSession = true
+                        let session = beginDraggingSession(with: [item], event: event, source: self)
+                        session.draggingFormation = .none
+                        return
+                    }
+                }
+                updateTarget(at: point)
+                return
+            }
+
+            let shouldCrossWindow: Bool
+            if !config.canCrossWindowDrag {
+                shouldCrossWindow = false
+            } else if let surface = window?.contentView {
+                shouldCrossWindow = !surface.bounds.contains(event.locationInWindow)
+            } else {
+                shouldCrossWindow = !bounds.contains(localViewPoint)
+            }
+
+            if shouldCrossWindow, let image = dragIcon?.image {
                 // Cross-window handoff with the exact same clean transparent icon.
+                InternalDragBridge.shared.begin(ids: dragged)
                 let item = NSDraggingItem(pasteboardWriter: dragged.map(\.uuidString).joined(separator: ",") as NSString)
                 item.setDraggingFrame(localFrame, contents: image)
                 tracker.enterCrossWindow(dragged)
@@ -369,6 +813,8 @@ struct GridInput: NSViewRepresentable {
         }
 
         private func finishLocal() {
+            InternalDragBridge.shared.isLocalDragging = false
+            removeDragScrollMonitor()
             dwellTimer?.invalidate()
             dwellTimer = nil
             floating?.removeFromSuperview()
@@ -386,6 +832,7 @@ struct GridInput: NSViewRepresentable {
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
                              operation: NSDragOperation) {
             inSession = false
+            InternalDragBridge.shared.clear()
             if operation.isEmpty { restorePage() }
             originPage = nil
             tracker.reset()
@@ -394,14 +841,42 @@ struct GridInput: NSViewRepresentable {
             clearDrop()
         }
 
-        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-            guard !config.locked else { return [] }
+        private func loadDragPayload(from sender: NSDraggingInfo) {
+            let bridgeIDs = InternalDragBridge.shared.activeIDs
+            if !bridgeIDs.isEmpty {
+                urls = []
+                dragged = bridgeIDs
+                return
+            }
             let pasteboard = sender.draggingPasteboard
             if pasteboard.types?.contains(.fileURL) == true {
                 let objects = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
                 urls = (objects as? [URL] ?? []).filter { $0.pathExtension.lowercased() == "app" }
-            } else if sender.draggingSource != nil, let text = pasteboard.string(forType: .string) {
-                dragged = text.split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+                dragged = []
+                return
+            }
+            urls = []
+            guard sender.draggingSource != nil else {
+                dragged = []
+                return
+            }
+            var parsed: [UUID] = []
+            if let text = pasteboard.string(forType: .string) {
+                parsed = text.split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+            }
+            if parsed.isEmpty,
+               let strings = pasteboard.readObjects(forClasses: [NSString.self], options: nil) as? [String] {
+                parsed = strings.flatMap { $0.split(separator: ",").compactMap { UUID(uuidString: String($0)) } }
+            }
+            dragged = parsed
+        }
+
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            guard !config.locked, !config.quick else { return [] }
+            loadDragPayload(from: sender)
+            if !dragged.isEmpty || !urls.isEmpty {
+                installDragScrollMonitor()
+                startCrossDragEdgeTimerIfNeeded()
             }
             return draggingUpdated(sender)
         }
@@ -409,8 +884,15 @@ struct GridInput: NSViewRepresentable {
         override func wantsPeriodicDraggingUpdates() -> Bool { true }
 
         override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-            guard !config.locked, !dragged.isEmpty || !urls.isEmpty else { return [] }
-            updateTarget(at: convert(sender.draggingLocation, from: nil))
+            guard !config.locked, !config.quick else { return [] }
+            if dragged.isEmpty && urls.isEmpty {
+                loadDragPayload(from: sender)
+            }
+            guard !dragged.isEmpty || !urls.isEmpty else { return [] }
+            startCrossDragEdgeTimerIfNeeded()
+            let pt = gridPoint(fromWindow: sender.draggingLocation)
+            lastPoint = pt
+            updateTarget(at: pt)
             let allowed = sender.draggingSourceOperationMask
             return allowed.contains(.move) && urls.isEmpty ? .move : allowed.intersection(.copy)
         }
@@ -455,18 +937,54 @@ struct GridInput: NSViewRepresentable {
             return false
         }
 
-        private func updateTarget(at point: CGPoint) {
+        private func updateTarget(at point: CGPoint, allowEdgeTurn: Bool = true) {
             if routePreview(point) { return }
-            let hit = config.metrics.hit(point)
+            let clampedPoint = CGPoint(
+                x: min(max(0, point.x), max(0, bounds.width - 0.5)),
+                y: min(max(0, point.y), max(0, bounds.height - 0.5))
+            )
+            let rawHit = config.metrics.hit(clampedPoint)
+            let hit: GridHit
+            if config.quick {
+                if config.items.isEmpty {
+                    hit = .before(0)
+                } else if rawHit.index >= config.items.count {
+                    hit = .after(config.items.count - 1)
+                } else if case .center(let idx) = rawHit {
+                    let center = config.metrics.iconCenter(idx)
+                    hit = clampedPoint.x < center.x ? .before(idx) : .after(idx)
+                } else {
+                    hit = rawHit
+                }
+            } else {
+                hit = rawHit
+            }
             let now = ProcessInfo.processInfo.systemUptime
-            let edge = point.x < 24 ? -1 : point.x > bounds.width - 24 ? 1 : 0
+            let edgeMargin: CGFloat = config.insideFolderID == nil ? 24 : 18
+            let edge = point.x < edgeMargin ? -1 : point.x > bounds.width - edgeMargin ? 1 : 0
             var group = false
             var groupHover = false
             if config.quick {
-                if let event = NSApp.currentEvent { _ = autoscroll(with: event) }
+                if let scroll = quickScrollView(),
+                   let doc = scroll.documentView,
+                   doc.bounds.height > scroll.contentView.bounds.height + 1 {
+                    let viewY = point.y - quickScrollOffsetY
+                    let maxOriginY = max(0, doc.bounds.height - scroll.contentView.bounds.height)
+                    var nextY = scroll.contentView.bounds.origin.y
+                    if viewY < 24 {
+                        nextY += doc.isFlipped ? -12 : 12
+                    } else if viewY > bounds.height - 24 {
+                        nextY += doc.isFlipped ? 12 : -12
+                    }
+                    let clampedY = min(maxOriginY, max(0, nextY))
+                    if abs(clampedY - scroll.contentView.bounds.origin.y) > 0.5 {
+                        scroll.contentView.scroll(to: NSPoint(x: 0, y: clampedY))
+                        scroll.reflectScrolledClipView(scroll.contentView)
+                    }
+                }
             } else if edge != 0 {
                 tracker.reset()
-                if dwell.dwell(.edge(edge), now: now) {
+                if allowEdgeTurn && dwell.dwell(.edge(edge), canTurnEdge: config.canTurnEdge(edge), now: now) {
                     config.pageBy(edge)
                 }
             } else {
@@ -474,7 +992,7 @@ struct GridInput: NSViewRepresentable {
                 let result = tracker.updateHover(
                     ids: dragged,
                     hit: hit,
-                    point: point,
+                    point: clampedPoint,
                     metrics: config.metrics,
                     items: config.items,
                     canGroup: config.grouping,
@@ -497,7 +1015,7 @@ struct GridInput: NSViewRepresentable {
                 effectiveHit = hit
             }
             let next = GridDrop(hit: effectiveHit, group: group, groupHover: groupHover,
-                                ids: dragged, folderID: candidateID)
+                                ids: dragged, folderID: candidateID, externalFileCount: urls.count)
             if target != next {
                 target = next
                 previewPoint = group ? point : nil
@@ -517,15 +1035,25 @@ struct GridInput: NSViewRepresentable {
             }
         }
 
-        override func draggingExited(_ sender: NSDraggingInfo?) { clearDrop() }
-        override func draggingEnded(_ sender: NSDraggingInfo) { clearDrop() }
+        override func draggingExited(_ sender: NSDraggingInfo?) {
+            clearDrop(forceNotifyPreviewReset: true)
+        }
+        override func draggingEnded(_ sender: NSDraggingInfo) {
+            clearDrop(forceNotifyPreviewReset: true)
+        }
 
-        private func clearDrop() {
+        private func clearDrop(forceNotifyPreviewReset: Bool = false) {
+            stopCrossDragEdgeTimer()
+            if floating == nil {
+                removeDragScrollMonitor()
+            }
             receivingFolder?.clearDrop()
             receivingFolder = nil
             previewPoint = nil
             tracker.reset()
-            if target != nil { config.preview(nil) }
+            if target != nil || forceNotifyPreviewReset {
+                config.preview(nil)
+            }
             target = nil
             dwell.reset()
             dragged = []
@@ -533,9 +1061,12 @@ struct GridInput: NSViewRepresentable {
         }
 
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-            guard !draggingUpdated(sender).isEmpty, let target else { return false }
-            config.commit(target, urls)
-            clearDrop()
+            guard !config.quick, !draggingUpdated(sender).isEmpty, let target else { return false }
+            let committedTarget = target
+            let committedURLs = urls
+            InternalDragBridge.shared.clear()
+            config.commit(committedTarget, committedURLs)
+            clearDrop(forceNotifyPreviewReset: true)
             tracker.reset()
             return true
         }
@@ -547,8 +1078,23 @@ struct GridInput: NSViewRepresentable {
             }
         }
 
+        var isTrackingScrollSwipe: Bool {
+            trackingSwipe
+        }
+
         override func scrollWheel(with event: NSEvent) {
-            if config.quick { super.scrollWheel(with: event); return }
+            if config.quick {
+                if let scroll = quickScrollView() {
+                    scroll.scrollWheel(with: event)
+                } else {
+                    super.scrollWheel(with: event)
+                }
+                return
+            }
+            if floating != nil || receivingMainGrid != nil || (!dragged.isEmpty && target != nil) {
+                _ = handleDragScrollWheel(event)
+                return
+            }
             guard !config.obscured else { return }
 
             // Release velocity already predicts the inertial tail. Only a fresh

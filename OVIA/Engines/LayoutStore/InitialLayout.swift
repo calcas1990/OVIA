@@ -16,7 +16,12 @@ enum InitialLayout {
         return order == .orderedSame ? a.path < b.path : order == .orderedAscending
     }
 
-    static func orderedForPutBack(_ apps: [AppRecord], aliases: [UUID: String] = [:]) -> [AppRecord] {
+    static func isSystemApp(_ app: AppRecord) -> Bool {
+        let isIWork = app.bundleID.hasPrefix("com.apple.iWork.") && app.path.hasPrefix("/Applications/")
+        return app.system || isIWork
+    }
+
+    static func partitionedForPutBack(_ apps: [AppRecord], aliases: [UUID: String] = [:]) -> (system: [AppRecord], thirdParty: [AppRecord]) {
         var seen = Set<UUID>()
         let unique = apps.filter { seen.insert($0.id).inserted }
         var preferredRank: [String: Int] = [:]
@@ -26,25 +31,28 @@ enum InitialLayout {
         func displayName(_ app: AppRecord) -> String {
             aliases[app.id] ?? app.name
         }
-        func tierAndRank(_ app: AppRecord) -> (Int, Int) {
-            let isIWork = app.bundleID.hasPrefix("com.apple.iWork.") && app.path.hasPrefix("/Applications/")
-            let isSystem = app.system || isIWork
-            if isSystem, let rank = preferredRank[app.bundleID] {
-                return (0, rank)
+        let systemApps = unique.filter(isSystemApp).sorted { a, b in
+            let ra = preferredRank[a.bundleID]
+            let rb = preferredRank[b.bundleID]
+            switch (ra, rb) {
+            case let (la?, lb?): return la < lb
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil):
+                let order = displayName(a).localizedStandardCompare(displayName(b))
+                return order == .orderedSame ? a.path < b.path : order == .orderedAscending
             }
-            if isSystem {
-                return (1, 0)
-            }
-            return (2, 0)
         }
-        return unique.sorted { a, b in
-            let ta = tierAndRank(a)
-            let tb = tierAndRank(b)
-            if ta.0 != tb.0 { return ta.0 < tb.0 }
-            if ta.1 != tb.1 { return ta.1 < tb.1 }
+        let thirdPartyApps = unique.filter { !isSystemApp($0) }.sorted { a, b in
             let order = displayName(a).localizedStandardCompare(displayName(b))
             return order == .orderedSame ? a.path < b.path : order == .orderedAscending
         }
+        return (systemApps, thirdPartyApps)
+    }
+
+    static func orderedForPutBack(_ apps: [AppRecord], aliases: [UUID: String] = [:]) -> [AppRecord] {
+        let split = partitionedForPutBack(apps, aliases: aliases)
+        return split.system + split.thirdParty
     }
 
     static func pages(for sortedApps: [AppRecord]) -> [[Tile]] {

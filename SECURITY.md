@@ -6,7 +6,7 @@ OVIA is a fully offline macOS application launcher. It makes no network requests
 
 Optional features that touch sensitive macOS capabilities are disabled by default and require explicit user action:
 - **Open at login**: Registered via `SMAppService.mainApp` only when toggled by the user.
-- **Five-finger trackpad gesture**: Disabled by default; dynamically loads `MultitouchSupport.framework` only when enabled and requires explicit macOS **Input Monitoring** permission.
+- **Trackpad pinch/spread gesture (`Apps`)**: Disabled by default; dynamically loads `MultitouchSupport.framework` for 3-, 4-, and 5-finger radial pinch/spread detection only when enabled, performs strictly read-only conflict checks against macOS trackpad preferences, and requires explicit macOS **Input Monitoring** permission.
 
 ## Reporting a Vulnerability
 

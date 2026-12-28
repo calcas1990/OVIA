@@ -1,88 +1,134 @@
-<div align="center">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
+    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="160">
+  </picture>
+</p>
+
+<p align="center"><sub>APPLICATION LAUNCHER &nbsp; / &nbsp; FOR MAC</sub></p>
+
+<p align="center">
+  <sub><a href="README.md">English</a> &nbsp;·&nbsp; 简体中文</sub>
+</p>
 
 <br>
 
-# OVIA
+<h1 align="center">更轻盈的启动方式。</h1>
+<p align="center">按你的直觉排列每一款应用。<br>专为 Apple Silicon Mac 打造的原生离线应用启动台。</p>
+<p align="center"><sub>OVIA 1.0.0 &nbsp; / &nbsp; APPLE SILICON &nbsp; / &nbsp; macOS 26 &middot; 27</sub></p>
+<p align="center"><a href="#installation"><strong>下载与构建</strong></a> &nbsp;·&nbsp; <a href="#organize">双窗口整理</a> &nbsp;·&nbsp; <a href="#technical">架构与细节</a></p>
 
-**更轻盈的启动方式。**
+<p align="center">
+  <img src="Docs/Assets/readme/hero.webp" alt="OVIA 浅色与深色 Liquid Glass 概览" width="100%">
+</p>
 
-macOS 26 / 27 &nbsp;·&nbsp; Apple Silicon &nbsp;·&nbsp; SwiftUI &amp; AppKit &nbsp;·&nbsp; MIT
+<br><br>
 
-[English](README.md) &nbsp;|&nbsp; 简体中文
+<p align="center"><sub>01 &nbsp; / &nbsp; THREE LAUNCH MODES</sub></p>
+<h2 align="center">一次唤起，三种原生形态</h2>
+<p align="center">选择最顺手的呈现方式。单击程序坞图标、菜单栏图标与全局快捷键始终指向同一启动模式，<br>互斥切换，干净克制。</p>
 
-<br>
+<img src="Docs/Assets/readme/fullscreen-light.webp" alt="OVIA 全屏通透磨砂模式" width="100%">
+<p align="center"><sub>FULL SCREEN &nbsp; / &nbsp; 原生窗口后方实时强磨砂背景、加大居中搜索胶囊、协调紧凑图标行距，自动避让刘海与菜单栏安全区</sub></p>
 
-</div>
+<p align="center"><img src="Docs/Assets/readme/window-light.webp" alt="OVIA 窗口模式 浅色" width="49%"> <img src="Docs/Assets/readme/window-dark.webp" alt="OVIA 窗口模式 深色" width="49%"></p>
+<p align="center"><sub>WINDOW &nbsp; 浅色与深色 &nbsp; / &nbsp; 连续大圆角 Liquid Glass（深色零黑边）、原生红黄绿按钮与八向边缘缩放，开合弹簧对标系统原生「App」</sub></p>
 
----
+<p align="center"><img src="Docs/Assets/readme/expanded-panel.webp" alt="OVIA 程序坞展开模式" width="52%"></p>
+<p align="center"><sub>EXPANDED &nbsp; / &nbsp; 垂直高度锁定静态程序坞边缘（免疫放大跳动），底部指针实时追踪 OVIA 图标；整理态支持 <code>+</code> / <code>-</code> 一键增删与气泡内拖拽排序</sub></p>
 
-## 设计哲学
+<br><br>
 
-应用启动台应当像系统原本的一部分，而不是叠加其上的冗余外壳。
+<p align="center"><sub>02 &nbsp; / &nbsp; INSTANT INTERACTION</sub></p>
+<h2 align="center">唤起即搜，跨页随手分组</h2>
+<p align="center">打开即可直接打字搜索（支持拼音与首字母匹配），按一次 <code>Esc</code> 清空检索，再按一次收起。<br>拖拽应用或文件夹停靠左右边缘，短暂首延迟后持续按住可连续翻越多页，亦可在拖拽途中直接拨动鼠标滚轮或触控板双指翻页。</p>
 
-OVIA 遵循克制的工程美学：原生 Liquid Glass 材质、匀称连续的几何轮廓、直接跟手的交互手感、零后台打扰与完全离线的数据主权。不联网、不遥测、不轮询扫描、不默认索取敏感权限。
+<p align="center"><img src="Docs/Assets/readme/folder-open.webp" alt="OVIA 文件夹展开态" width="88%"></p>
+<p align="center"><sub>NATIVE FOLDERS &nbsp; / &nbsp; 中心滞回防逃跑建组、原地重命名、拖出文件夹流畅不断链、2&rarr;1 自动解散不丢项，全程支持 <code>⌘Z</code> 撤销</sub></p>
 
----
+<br><br>
 
-## 三种模式
+<a name="organize"></a>
+<p align="center"><sub>03 &nbsp; / &nbsp; DUAL-WINDOW ORGANIZE MODE</sub></p>
+<h2 align="center">双窗口整理，井井有条</h2>
+<p align="center">按 <code>⌘E</code> 进入独立双窗口整理工作台。左侧直接以成品窗口呈现当前画布（常驻尾随空白新页支持滚轮直达），<br>右侧汇聚全部待整理应用并在标题栏集成 5 图标玻璃操作胶囊——两边严格互斥（包含文件夹内子应用）。<br>既可点击图标右上角黑白 <code>+</code> / <code>-</code> 角标一键加入当前页或收回，也可自由跨窗拖拽，确认点击勾选按钮后方才提交。</p>
 
-OVIA 提供三种互斥的启动方式，由唯一启动模式驱动。单击程序坞图标、菜单栏图标与全局快捷键始终保持同一行为。
+<img src="Docs/Assets/readme/organize-mode.webp" alt="OVIA 双窗口整理模式" width="100%">
+<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; 左侧成品画布配备 <code>-</code> 角标 &nbsp;·&nbsp; 右侧待整理区集成顶部 5 图标操作胶囊、<code>+</code> 角标、阻尼回弹与上下柔边渐隐</sub></p>
 
-| 模式 | 定位 | 默认网格 |
-| :--- | :--- | :--- |
-| **全屏模式** | 覆盖当前桌面空间，自动避开屏幕安全区与刘海 | `7 × 5` |
-| **窗口模式** | 连续大圆角 Liquid Glass 窗口，内置原生红黄绿按钮与八向缩放 | `6 × 4` |
-| **展开模式** | 贴近程序坞图标展开的纯净图标玻璃气泡 | 仅由你添加 |
+| 胶囊操作 | 说明 |
+| :--- | :--- |
+| **全部放回** | 按规范顺序一键将待整理应用放回画布——macOS 系统应用排完后**强制另起新页**再排列第三方应用，两类绝不混页；仅含单类时不产生多余空页。 |
+| **全部收回** | 一步将画布上全部应用收回右侧待整理区，支持单步 `⌘Z` 撤销。 |
+| **保存为预设** | 将当前草稿另存为全新预设，保留原预设不变。 |
+| **取消** | 弹出原生配色确认框（左侧灰色「继续整理」/ 右侧跟随系统重点色「放弃修改」，绝不染红）。 |
+| **完成** | 原子提交当前画布并自动清理全部空白页；未放入画布的应用继续保留在待整理池中，绝不强塞尾页或填入手动预留空位。 |
 
----
+<br><br>
 
-## 核心特性
+<p align="center"><sub>04 &nbsp; / &nbsp; GESTURES &amp; PERSONALIZATION</sub></p>
+<h2 align="center">细腻手势，如系统原生</h2>
+<p align="center">可选开启「App（捏拢拇指和其他三指）」触控板手势，兼容 3 / 4 / 5 指径向聚拢唤起与跟手张开收起（触点数变化自动重置基线防误触），<br>配备纯矢量双栏微动效预览卡与只读系统冲突检测。自定义背景材质滑块从真正通透的 <code>0%</code> 平滑过渡到 <code>100%</code>，<br>搭配节流去重历史备份及 8 国语言实时无缝切换。</p>
 
-- **首启即用的原生排布** — 首次启动自动识别 macOS 系统应用、实用工具、iWork 与游戏，即刻呈现实用且熟悉的默认分页。
-- **原生拖拽建组与自动解散** — 拖拽图标至另一图标中心悬停即可建组；组内仅剩一个应用时自动解散，全程支持 `⌘Z` 撤销。
-- **连续惯性翻页与柔边渐隐** — 触控板滑动跟手并预测惯性位移，离散滚轮防连跳，边界带柔和橡胶带回弹与两侧光学渐隐。
-- **唤起即可直接搜索** — 窗口与全屏模式唤起时自动聚焦搜索框，无需鼠标点击即可打字；`Esc` 首次清空、再次收起，方向键与回车即可流畅启动。
-- **双窗口整理与一键收回/放回** — 按 `⌘E` 进入双窗口整理。待整理区配备阻尼回弹与上下柔边渐隐；左侧胶囊内置「全部放回（系统软件在前、第三方软件自然排序在后）」「全部收回」「保存为预设」「取消」「完成」。
-- **真正的 Liquid Glass** — 全程采用 `NSGlassEffectView` 与 SwiftUI `.glassEffect`，绝不使用伪模糊填充；完整适配浅色、深色、降低透明度与减少动态效果。
-- **8 国语言开箱即用** — 默认跟随系统语言，非支持语种严格回退英文。内置 English、简体中文、繁體中文、日本語、한국어、Deutsch、Français 与 Español。
-- **可选「拇指与三指」手势** — 默认关闭。仅在开启时动态加载 `MultitouchSupport.framework`，关闭后彻底反注册释放（后台 `0.0%` CPU）。
-- **轻量常驻实测表现** — 待机内存约 `47 MiB`，空闲 CPU `0.0%`，零网络请求、零统计遥测、零第三方包依赖。
+<p align="center"><img src="Docs/Assets/readme/settings-gesture-light.webp" alt="OVIA 触控板双栏预览卡 浅色" width="49%"> <img src="Docs/Assets/readme/settings-appearance-dark.webp" alt="OVIA 自定义遮罩不透明度 深色" width="49%"></p>
+<p align="center"><sub>SHORTCUTS &nbsp; 纯矢量双栏微动效预览与只读防冲突检测 &nbsp; / &nbsp; APPEARANCE &nbsp; 自定义 0%–100% 通透度实时调节</sub></p>
 
----
+<br><br>
 
-## 安装指南
+<a name="installation"></a>
+<p align="center"><sub>05 &nbsp; / &nbsp; BUILT FOR MAC</sub></p>
+<h2 align="center">完全离线，轻盈克制</h2>
+<p align="center">零遥测、零联网、零轮询扫描、零第三方包依赖。<br>待机内存约 <code>47 MiB</code>，空闲 CPU <code>0.0%</code>。可选触控板手势仅在开启时动态加载，关闭即彻底释放。</p>
 
-1. 下载或自行编译 `OVIA-1.0.0-arm64.dmg`。
-2. 将 **OVIA.app** 拖入 **Applications（应用程序）**。
+<a name="technical"></a>
+
+<details>
+<summary>下载、安装与首次打开说明</summary>
+
+系统要求：**Apple Silicon（`arm64`）** Mac，运行 **macOS 26 或 macOS 27**。
+
+1. 前往 **GitHub Releases** 下载最新 `OVIA-1.0.0-arm64.dmg`（或按下方说明从源码构建）。
+2. 双击打开磁盘映像，将 **OVIA.app** 拖入 **Applications（应用程序）**。
 3. 从应用程序或聚焦搜索启动 OVIA。
 
-> **自编译 / 未公证版本的首次打开说明**
+> **ad-hoc 签名版本的首次打开说明**
 >
-> 本地构建采用 ad-hoc 签名并开启 Hardened Runtime（不含 Developer ID 与 Apple 公证）。若 macOS Gatekeeper 阻止首次打开，请在「系统设置 → 隐私与安全性」中点击「仍要打开」，或右键 **OVIA.app → 打开**。
+> 发布包与本地构建均采用 ad-hoc 签名并开启 Hardened Runtime（不含 Developer ID 与 Apple 公证）。若 macOS Gatekeeper 阻止首次打开，请在「系统设置 → 隐私与安全性」中点击「仍要打开」，或右键 **OVIA.app → 打开**。
 
----
+</details>
 
-## 触控板手势配置
+<details>
+<summary>触控板手势与只读冲突检测</summary>
 
-「拇指与三指」手势默认关闭，确保 OVIA 启动时不申请任何敏感权限。
+「App（捏拢拇指和其他三指）」手势**默认关闭**，确保 OVIA 启动时不申请任何敏感权限。
 
-1. 打开「设置 → 唤起」，开启「拇指与三指聚拢唤起 / 张开收起」。
-2. 按提示点击「前往授权…」，在系统设置中授予「输入监控」权限。
-3. 点击「打开触控板设置…」，前往「触控板 → 更多手势」关闭系统自带的「显示桌面」，以免与张开收起手势冲突。
+1. 打开「设置 → 唤起」，开启 **App** 开关。
+2. 按提示授予「输入监控」权限，用于接收 3 / 4 / 5 指多点触控径向捏拢与张开手势。
+3. 点击「打开触控板设置」（直达 **系统设置 → 触控板 → 更多手势**），按只读检测提示关闭可能冲突的系统「App」或「显示桌面」开关。
 
-关闭开关后，OVIA 会立即反注册回调并释放所有触控设备句柄，保持后台 `0.0%` CPU 占用。
+OVIA 严禁改写任何系统偏好或重启 Dock；设置窗口非激活时预览动效自动暂停重绘，关闭开关后立即反注册回调并释放所有设备句柄（后台 `0.0%` CPU）。
 
----
+</details>
 
-## 从源码构建与测试
+<details>
+<summary>历史备份、节流去重与预设管理</summary>
 
-需要 macOS 26.0+、Apple Silicon（`arm64`）以及 Xcode 26+（Swift 5 语言模式，零外部依赖）。
+- 版本化原子 JSON 写入，损坏时可自动从最近有效快照恢复。
+- **自动备份节流与去重**：拖动透明度/图标大小滑块等纯外观微调不会触发备份，重复内容不落盘，实质布局变更至少间隔 5 分钟才记录一条自动快照。
+- 「恢复历史版本」旁提供一键「清除」按钮（原生确认框：左灰「取消」/ 右重点色「清除历史」），并支持 JSON 预设导入导出。
+
+</details>
+
+<details>
+<summary>从源码构建与测试</summary>
+
+需要 macOS 26.0+（macOS 26 / 27）、Apple Silicon（`arm64`）与 Xcode 26+（Swift 5 语言模式，零外部依赖）。
 
 ```sh
 # 静态分析
 ./script/build_and_run.sh analyze
 
-# Debug 单元与界面生命周期测试
+# Debug 单元、多语言与生命周期测试
 ./script/build_and_run.sh test
 
 # Release 压力测试（仅用于验证，勿用于分发）
@@ -95,23 +141,33 @@ OVIA 提供三种互斥的启动方式，由唯一启动模式驱动。单击程
 ./Scripts/package.sh
 ```
 
-构建产物默认输出至 `.build-output`（可通过 `OVIA_OUTPUT_DIR` 覆盖），测试临时数据默认位于系统临时目录（可通过 `OVIA_TEST_ROOT` 覆盖）。
+构建产物默认输出至 `.build-output`（可通过 `OVIA_OUTPUT_DIR` 覆盖）。本文全部展示图均在隔离干净的纯英文系统应用沙盒中自动截取，仅包含 macOS 系统自带应用，**零本机第三方应用图标泄露**。
 
----
+</details>
 
-## 开源贡献与多语言翻译
+<details>
+<summary>8 国语言实时切换与参与贡献</summary>
 
-欢迎提交 Issue 与 Pull Request，具体规范与验证清单请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。
+内置 **English、简体中文、繁體中文、日本語、한국어、Deutsch、Français、Español**，默认跟随系统并严格回退英文；应用内切换语言即时刷新全部窗口、菜单与默认预设标题，全量菜单与按钮清零多余省略号。
 
-新增一种界面语言只需添加一个翻译文件：
+参与贡献请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。新增一种界面语言仅需三步：
 
-1. 将 `OVIA/Resources/en.lproj/Localizable.strings` 复制为 `OVIA/Resources/<locale>.lproj/Localizable.strings` 并翻译全部词条。
-2. 在 `OVIA.xcodeproj/project.pbxproj` 的 `knownRegions` 以及 `OVIA/Core/Localization.swift` 的 `AppLanguage` 中注册该语种。
-3. 运行 `./script/build_and_run.sh test`，确保键集合 100% 对齐且格式占位符一致。
+1. 将 `OVIA/Resources/en.lproj/Localizable.strings` 复制为 `OVIA/Resources/<locale>.lproj/Localizable.strings` 并完成翻译。
+2. 在 `OVIA.xcodeproj/project.pbxproj` 的 `knownRegions` 及 `OVIA/Core/Localization.swift` 的 `AppLanguage` 中注册该语种。
+3. 运行 `./script/build_and_run.sh test`，验证键集合 100% 对齐、占位符一致、无末尾省略号且界面布局无溢出。
 
----
+</details>
 
 ## 许可与声明
 
 - **源代码**：采用 [MIT License](LICENSE) 开源许可。
-- **品牌资产**：**OVIA** 名称、字标与应用图标保留品牌及商标权利，不得用于同名分发或商业冒充。
+- **品牌资产**：**OVIA** 名称、官方字标与应用图标保留品牌及商标权利，不得用于同名分发或商业冒充。
+
+<br>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
+    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="88">
+  </picture>
+</p>
+<p align="center"><sub>OVIA &nbsp; / &nbsp; APPLICATION LAUNCHER FOR MAC</sub></p>

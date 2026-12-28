@@ -80,6 +80,12 @@ final class GridTests: XCTestCase {
         XCTAssertFalse(hover.dwell(.edge(1), now: 1.2))
         XCTAssertTrue(hover.dwell(.edge(1), now: 1.9))
         XCTAssertFalse(hover.dwell(.edge(1), now: 1.95))
+        // Continues turning when held past repeatInterval (~0.70s)
+        XCTAssertTrue(hover.dwell(.edge(1), now: 2.61))
+        // Switching directly to opposite edge restarts initial delay
+        XCTAssertFalse(hover.dwell(.edge(-1), now: 2.70))
+        XCTAssertFalse(hover.dwell(.edge(-1), now: 3.10))
+        XCTAssertTrue(hover.dwell(.edge(-1), now: 3.17))
     }
 
     func testWheelCoalescesTicksAndGestureCanReverse() {
@@ -148,5 +154,147 @@ final class GridTests: XCTestCase {
         XCTAssertEqual(back.positions(in: items), [1, 2, 3, 4, 4])
         let external = GridDrop(hit: .before(2), group: false, ids: [UUID()])
         XCTAssertEqual(external.positions(in: items), [0, 1, 3, 4, 5])
+    }
+
+    func testFullScreenUnifiedBlockLayoutAcrossScreens() {
+        let screens: [(CGSize, CGFloat)] = [
+            (CGSize(width: 1440, height: 900), 0),     // No notch
+            (CGSize(width: 1512, height: 982), 38),    // 14" MacBook Pro notch
+            (CGSize(width: 1728, height: 1117), 38),   // 16" MacBook Pro notch
+            (CGSize(width: 1920, height: 1080), 0),    // 1080p external
+            (CGSize(width: 2560, height: 1440), 0),    // 1440p external
+            (CGSize(width: 3840, height: 2160), 0),    // 4K external
+            (CGSize(width: 5120, height: 2160), 0),    // 5K2K ultrawide external
+        ]
+        for layout in [Layout(columns: 7, rows: 5), Layout(columns: 6, rows: 4)] {
+            for (size, safeTop) in screens {
+                let block = FullScreenBlockMetrics.compute(
+                    screenSize: size,
+                    safeTop: safeTop,
+                    layout: layout,
+                    showNames: true,
+                    fontSize: 13,
+                    showDots: true
+                )
+                XCTAssertGreaterThanOrEqual(block.searchTop, max(safeTop, 28) + 44, "Failed safe top for \(size)")
+                let visualGap = block.searchToGridGap + (block.gridMetrics.iconCenter(0).y - block.gridMetrics.icon * 0.5)
+                XCTAssertGreaterThanOrEqual(visualGap, 60, "Gap too tight for \(size): \(visualGap)")
+                XCTAssertLessThanOrEqual(visualGap, 120, "Gap too wide for \(size): \(visualGap)")
+                XCTAssertGreaterThanOrEqual(block.dotsTopGap, 44, "Dots too close to bottom row for \(size)")
+                let totalBottom = block.searchTop + block.searchHeight + block.searchToGridGap + block.gridHeight + block.dotsTopGap + block.dotsHeight
+                XCTAssertLessThan(totalBottom, size.height, "Block overflows bottom for \(size)")
+                XCTAssertGreaterThan(size.height - totalBottom, 20, "Insufficient bottom clearance for \(size)")
+
+                // Page indicator center must stay proportionally anchored in the lower screen band (~88%–93% from top),
+                // never floating up into the middle of large/4K/5K displays.
+                let dotsMidRatio = (totalBottom - block.dotsHeight * 0.5) / size.height
+                XCTAssertGreaterThanOrEqual(dotsMidRatio, 0.88, "Page dots floated too high (\(dotsMidRatio)) on \(size)")
+                XCTAssertLessThanOrEqual(dotsMidRatio, 0.94, "Page dots sat too close to bottom edge (\(dotsMidRatio)) on \(size)")
+
+                // Search bar top must stay in a balanced upper band (not hugging the top edge and not drooping past 17.5% on 4K/5K displays).
+                let searchTopRatio = block.searchTop / size.height
+                XCTAssertGreaterThanOrEqual(searchTopRatio, 0.08, "Search bar sat too high (\(searchTopRatio)) on \(size)")
+                XCTAssertLessThanOrEqual(searchTopRatio, 0.175, "Search bar drooped too low (\(searchTopRatio)) on \(size)")
+
+                // Increasing safeTop pushes searchTop down safely
+                let notched = FullScreenBlockMetrics.compute(
+                    screenSize: size,
+                    safeTop: safeTop + 48,
+                    layout: layout,
+                    showNames: true,
+                    fontSize: 13,
+                    showDots: true
+                )
+                XCTAssertGreaterThan(notched.searchTop, block.searchTop)
+                XCTAssertGreaterThanOrEqual(notched.searchTop, max(safeTop + 48, 28) + 44)
+            }
+        }
+
+        let winInsets = GridInsets.window(for: CGSize(width: 960, height: 680))
+        XCTAssertGreaterThanOrEqual(winInsets.searchTop, 36)
+        XCTAssertGreaterThanOrEqual(winInsets.dotsBottom, 28)
+    }
+
+    func testDragWheelDiscreteCooldownAndTrackpadSingleTurnLock() {
+        var wheel = GridDragWheel()
+
+        // Discrete vertical wheel down (-1) -> next page (+1), burst within 0.25s cooldown is absorbed
+        XCTAssertEqual(wheel.step(dx: 0, dy: -1, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: false, now: 1.00), 1)
+        XCTAssertEqual(wheel.step(dx: 0, dy: -3, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: false, now: 1.08), 0)
+        XCTAssertEqual(wheel.step(dx: 0, dy: -2, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: false, now: 1.20), 0)
+        // After cooldown (>= 0.25s), next notch turns one more page
+        XCTAssertEqual(wheel.step(dx: 0, dy: -1, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: false, now: 1.28), 1)
+        // Immediate opposite wheel notch (>= 0.08s) turns back (-1)
+        XCTAssertEqual(wheel.step(dx: 0, dy: 1, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: false, now: 1.40), -1)
+        // Horizontal discrete tilt wheel also turns pages
+        XCTAssertEqual(wheel.step(dx: -2, dy: 0, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: false, now: 1.70), 1)
+        XCTAssertEqual(wheel.step(dx: 2, dy: 0, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: false, now: 1.85), -1)
+
+        // Trackpad two-finger swipe accumulates to threshold and fires ONCE per gesture segment
+        XCTAssertEqual(wheel.step(dx: -20, dy: 2, began: true, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: true, now: 3.00), 0)
+        XCTAssertEqual(wheel.step(dx: -26, dy: 1, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: true, now: 3.03), 1)
+        // Continued swipe in same gesture must NOT multi-jump
+        XCTAssertEqual(wheel.step(dx: -90, dy: 0, began: false, endedOrCancelled: false,
+                                  isMomentum: false, isTrackpadGesture: true, now: 3.08), 0)
+        XCTAssertEqual(wheel.step(dx: -40, dy: 0, began: false, endedOrCancelled: true,
+                                  isMomentum: false, isTrackpadGesture: true, now: 3.12), 0)
+        // Inertial momentum after fingers lift must NEVER turn another page
+        XCTAssertEqual(wheel.step(dx: -80, dy: 0, began: false, endedOrCancelled: false,
+                                  isMomentum: true, isTrackpadGesture: true, now: 3.18), 0)
+        // Fresh second trackpad swipe turns cleanly again
+        XCTAssertEqual(wheel.step(dx: 48, dy: 0, began: true, endedOrCancelled: true,
+                                  isMomentum: false, isTrackpadGesture: true, now: 3.40), -1)
+    }
+
+    func testLargeDisplayIconSizeScalesUpTo160SliderAndPassesValidation() {
+        var largeLayout = Layout(columns: 11, rows: 5)
+        largeLayout.icon = 160
+        largeLayout.density = 2
+        XCTAssertTrue(largeLayout.valid(), "Layout with 160pt icon slider maximum must pass validation")
+
+        let ultraScreen = CGSize(width: 5120, height: 2160)
+        var previousRendered: CGFloat = 0
+        for sliderValue in [72.0, 104.0, 132.0, 160.0] {
+            largeLayout.icon = sliderValue
+            let block = FullScreenBlockMetrics.compute(
+                screenSize: ultraScreen,
+                safeTop: 0,
+                layout: largeLayout,
+                showNames: true,
+                fontSize: 13,
+                showDots: true
+            )
+            let m = block.gridMetrics
+            let gridBottom = block.searchTop + block.searchHeight + block.searchToGridGap + block.gridHeight
+            let totalBottom = gridBottom + block.dotsTopGap + block.dotsHeight
+            XCTAssertGreaterThan(m.icon, previousRendered, "Rendered icon must grow as slider moves to \(sliderValue)")
+            XCTAssertLessThanOrEqual(m.width * CGFloat(m.columns), block.contentWidth + 0.5)
+            XCTAssertLessThanOrEqual(totalBottom, ultraScreen.height)
+            previousRendered = m.icon
+        }
+        XCTAssertGreaterThan(previousRendered, 200, "160pt slider on 5K2K Full Screen must render substantially larger than the old 128pt ceiling")
+
+        // Compact 1440x900 screen with 160pt slider still fits 100% cleanly without overflow
+        let compactBlock = FullScreenBlockMetrics.compute(
+            screenSize: CGSize(width: 1440, height: 900),
+            safeTop: 0,
+            layout: largeLayout,
+            showNames: true,
+            fontSize: 13,
+            showDots: true
+        )
+        let compactGridBottom = compactBlock.searchTop + compactBlock.searchHeight + compactBlock.searchToGridGap + compactBlock.gridHeight
+        let compactTotalBottom = compactGridBottom + compactBlock.dotsTopGap + compactBlock.dotsHeight
+        XCTAssertLessThanOrEqual(compactBlock.gridMetrics.width * CGFloat(compactBlock.gridMetrics.columns), compactBlock.contentWidth + 0.5)
+        XCTAssertLessThan(compactTotalBottom, 900)
     }
 }

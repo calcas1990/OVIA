@@ -1,117 +1,173 @@
-<div align="center">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
+    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="160">
+  </picture>
+</p>
+
+<p align="center"><sub>APPLICATION LAUNCHER &nbsp; / &nbsp; FOR MAC</sub></p>
+
+<p align="center">
+  <sub>English &nbsp;·&nbsp; <a href="README_ZH.md">简体中文</a></sub>
+</p>
 
 <br>
 
-# OVIA
+<h1 align="center">A lighter way to launch.</h1>
+<p align="center">Your apps, arranged the way you think.<br>A native, offline application launcher built for Apple Silicon Mac.</p>
+<p align="center"><sub>OVIA 1.0.0 &nbsp; / &nbsp; APPLE SILICON &nbsp; / &nbsp; macOS 26 &middot; 27</sub></p>
+<p align="center"><a href="#installation"><strong>Download &amp; Build</strong></a> &nbsp;·&nbsp; <a href="#organize">Organize Mode</a> &nbsp;·&nbsp; <a href="#technical">Architecture</a></p>
 
-**A lighter way to launch.**
+<p align="center">
+  <img src="Docs/Assets/readme/hero.webp" alt="OVIA Light and Dark Liquid Glass Overview" width="100%">
+</p>
 
-macOS 26 / 27 &nbsp;·&nbsp; Apple Silicon &nbsp;·&nbsp; SwiftUI &amp; AppKit &nbsp;·&nbsp; MIT
+<br><br>
 
-English &nbsp;|&nbsp; [简体中文](README_ZH.md)
+<p align="center"><sub>01 &nbsp; / &nbsp; THREE LAUNCH MODES</sub></p>
+<h2 align="center">One trigger, three native surfaces</h2>
+<p align="center">Pick the launch surface that fits your desk. Dock clicks, menu bar clicks,<br>and your global shortcut always open the single active mode — never a tangle of duplicates.</p>
 
-<br>
+<img src="Docs/Assets/readme/fullscreen-light.webp" alt="OVIA Full Screen Translucent Mode" width="100%">
+<p align="center"><sub>FULL SCREEN &nbsp; / &nbsp; Native behind-window blur, larger centered search capsule, balanced icon rhythm, notch-safe top inset</sub></p>
 
-</div>
+<p align="center"><img src="Docs/Assets/readme/window-light.webp" alt="OVIA Window Mode Light" width="49%"> <img src="Docs/Assets/readme/window-dark.webp" alt="OVIA Window Mode Dark" width="49%"></p>
+<p align="center"><sub>WINDOW &nbsp; Light &amp; Dark &nbsp; / &nbsp; Continuous Liquid Glass corners with zero dark rim, real traffic lights, 8-direction resize, macOS Apps spring</sub></p>
 
----
+<p align="center"><img src="Docs/Assets/readme/expanded-panel.webp" alt="OVIA Expanded Dock Mode" width="52%"></p>
+<p align="center"><sub>EXPANDED &nbsp; / &nbsp; Icon-only glass bubble locked to your static Dock shelf edge with live horizontal pointer tracking &amp; <code>+</code> / <code>-</code> curation</sub></p>
 
-## Philosophy
+<br><br>
 
-An application launcher should feel like part of the operating system, not an extra layer placed on top of it.
+<p align="center"><sub>02 &nbsp; / &nbsp; INSTANT INTERACTION</sub></p>
+<h2 align="center">Type to launch, drag across pages</h2>
+<p align="center">Open OVIA and start typing right away — no extra click required. Press <code>Esc</code> once to clear your query, twice to dismiss.<br>Hold a dragged app or folder at the left or right edge to turn continuously across multiple pages, or roll the mouse wheel / swipe two fingers mid-drag to flip pages on the spot.</p>
 
-OVIA is built around restraint: native Liquid Glass materials, calm geometry, direct manipulation, zero background noise, and complete local privacy. It does not phone home, does not poll the disk, and does not ask for permissions it does not need.
+<p align="center"><img src="Docs/Assets/readme/folder-open.webp" alt="OVIA Folder Group View" width="88%"></p>
+<p align="center"><sub>NATIVE FOLDERS &nbsp; / &nbsp; Hysteresis-locked hover grouping, inline renaming, seamless drag-out, 2&rarr;1 automatic dissolve, full <code>⌘Z</code> undo</sub></p>
 
----
+<br><br>
 
-## Three Modes
+<a name="organize"></a>
+<p align="center"><sub>03 &nbsp; / &nbsp; DUAL-WINDOW ORGANIZE MODE</sub></p>
+<h2 align="center">Two windows, effortless curation</h2>
+<p align="center">Press <code>⌘E</code> to open a dedicated dual-window workspace. Your live finished layout stays on the left (with a persistent trailing blank page reachable via scroll wheel);<br>every unplaced app waits on the right alongside the 5-icon glass toolbar capsule — strictly mutually exclusive, including apps inside folders.<br>Click monochrome <code>+</code> / <code>-</code> corner badges for instant placement or drag freely across windows, and commit only when you click the checkmark.</p>
 
-OVIA offers three mutually exclusive ways to open your apps. Pick one as your single launch mode; Dock click, menu bar click, and global shortcut all invoke it consistently.
+<img src="Docs/Assets/readme/organize-mode.webp" alt="OVIA Dual-Window Organize Mode" width="100%">
+<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; Left finished canvas with <code>-</code> badges &nbsp;·&nbsp; Right Unorganized library with 5-icon toolbar capsule, <code>+</code> badges &amp; soft fade masks</sub></p>
 
-| Mode | Purpose | Default Grid |
-| :--- | :--- | :--- |
-| **Full Screen** | Edge-to-edge overlay respecting display safe areas and notches | `7 × 5` |
-| **Window** | Continuous-corner Liquid Glass window with native traffic lights and 8-direction resize | `6 × 4` |
-| **Expanded** | Icon-only floating glass bubble anchored above your Dock icon | Curated by you |
+| Capsule Action | Behavior |
+| :--- | :--- |
+| **Put All Back** | Restores unplaced apps in canonical order — macOS system apps first, then starts a **brand-new page** for third-party apps so the two groups never mix. Zero blank pages when only one group is present. |
+| **Return All** | Moves all apps on the canvas back into the Unorganized library in one undoable step. |
+| **Save as Preset** | Saves your draft as a new named preset while leaving the original untouched. |
+| **Cancel** | Prompts with clear native buttons (**Keep Organizing** / **Discard Changes** following macOS Accent Color, never red). |
+| **Done** | Commits your curated canvas atomically and strips all blank pages, keeping any unplaced apps cleanly in the Unorganized pool without forcing them onto tail pages. |
 
----
+<br><br>
 
-## Craft & Capabilities
+<p align="center"><sub>04 &nbsp; / &nbsp; GESTURES &amp; PERSONALIZATION</sub></p>
+<h2 align="center">Made to feel built in</h2>
+<p align="center">Enable the optional <strong>Apps</strong> trackpad gesture for 3-, 4-, and 5-finger radial pinch-to-open and interactive spread-to-close<br>— complete with baseline reset across finger-count transitions, a pure vector preview card, and strictly read-only system conflict detection.<br>Tune custom transparency from true <code>0%</code> clear glass to <code>100%</code>, manage throttled backups, and switch seamlessly across 8 languages in real time.</p>
 
-- **Native First-Launch Layout** — Recognizes macOS system apps, Utilities, iWork, and Games on first launch and arranges them into clean, familiar pages immediately.
-- **Direct Drag & Auto-Dissolve Folders** — Drag any icon onto another to create a folder with center-locked hysteresis. Remove down to one item and the folder dissolves automatically.
-- **Inertial Paging & Soft Edge Fade** — Fluid trackpad paging with velocity prediction, discrete mouse-wheel coalescing, rubber-band boundaries, and soft optical edge masks.
-- **Type-on-Open Search** — Window and Full Screen modes focus the search capsule the moment OVIA appears. Type immediately; press `Esc` once to clear, twice to dismiss; use arrow keys and `Return` to launch.
-- **Dual-Window Organizer** — Press `⌘E` to pair your active layout with the Unorganized library. Includes elastic overscroll, top/bottom soft edge fades, undo/redo (`⌘Z`), **Return All**, **Put All Back** (system apps first, third-party apps alphabetically after), and **Save as Preset**.
-- **True Liquid Glass** — Built exclusively with `NSGlassEffectView` and SwiftUI `.glassEffect`—never CSS simulations or fake blur fills. Adapts automatically to Light Mode, Dark Mode, Reduce Transparency, and Reduce Motion.
-- **Eight Languages Out of the Box** — Follows the system language automatically with strict English fallback. Supports English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, and Español.
-- **Optional Trackpad Gesture** — Off by default. Enable **Pinch with thumb and three fingers to open / spread to close** in Settings. Dynamically loads `MultitouchSupport.framework` only while enabled; releases completely when off.
-- **Measured Lightweight Footprint** — Roughly `47 MiB` idle memory and `0.0%` idle CPU with zero telemetry, zero network requests, and zero third-party dependencies.
+<p align="center"><img src="Docs/Assets/readme/settings-gesture-light.webp" alt="OVIA Trackpad Gesture Preview Card Light" width="49%"> <img src="Docs/Assets/readme/settings-appearance-dark.webp" alt="OVIA Custom Material Opacity Dark" width="49%"></p>
+<p align="center"><sub>SHORTCUTS &nbsp; Pure vector dual-pane gesture preview &amp; read-only conflict check &nbsp; / &nbsp; APPEARANCE &nbsp; Custom 0%–100% clear-glass tint opacity</sub></p>
 
----
+<br><br>
 
-## Installation
+<a name="installation"></a>
+<p align="center"><sub>05 &nbsp; / &nbsp; BUILT FOR MAC</sub></p>
+<h2 align="center">Offline, lightweight, yours</h2>
+<p align="center">Zero telemetry. Zero network requests. Zero polling loops. Zero third-party packages.<br>Idle memory stays around <code>47 MiB</code> with <code>0.0%</code> CPU. Optional multitouch support loads only when enabled and fully releases when turned off.</p>
 
-1. Download or build `OVIA-1.0.0-arm64.dmg`.
-2. Drag **OVIA.app** into **Applications**.
+<a name="technical"></a>
+
+<details>
+<summary>Download, installation &amp; first launch</summary>
+
+Requires an **Apple Silicon (`arm64`)** Mac running **macOS 26 or macOS 27**.
+
+1. Download `OVIA-1.0.0-arm64.dmg` from **GitHub Releases** (or build it locally from source).
+2. Open the disk image and drag **OVIA.app** into **Applications**.
 3. Launch OVIA from Applications or Spotlight.
 
-> **First open for local / ad-hoc builds**
+> **First launch for ad-hoc signed builds**
 >
-> Release binaries built locally are ad-hoc signed with Hardened Runtime enabled (no Developer ID certificate or Apple notarization). If macOS Gatekeeper prevents launch on a machine that downloaded an unnotarized copy, open **System Settings → Privacy & Security** and choose **Open Anyway**, or right-click **OVIA.app → Open**.
+> Release builds use ad-hoc signing with Hardened Runtime enabled (no Developer ID or Apple notarization). If macOS Gatekeeper blocks the first launch, open **System Settings → Privacy &amp; Security** and click **Open Anyway**, or right-click **OVIA.app → Open**.
 
----
+</details>
 
-## Trackpad Gesture Setup
+<details>
+<summary>Trackpad gesture setup &amp; read-only conflict check</summary>
 
-The optional thumb-and-three-fingers gesture is disabled by default so OVIA asks for no sensitive permissions at launch.
+The **Apps (Pinch with thumb and three fingers)** gesture is **off by default** so OVIA never requests sensitive permissions on launch.
 
-1. Open **Settings → Shortcuts** and turn on **Pinch with thumb and three fingers to open / spread to close**.
-2. Click **Authorize…** when prompted to grant **Input Monitoring** permission in System Settings.
-3. Click **Open Trackpad Settings…** and disable macOS **Show Desktop** under **Trackpad → More Gestures** so the spread gesture does not conflict.
+1. Open **Settings → Shortcuts** and turn on **Apps**.
+2. Grant **Input Monitoring** when prompted so OVIA can detect 3-, 4-, and 5-finger radial pinch/spread contacts.
+3. Click **Open Trackpad Settings** (deep-links directly to **System Settings → Trackpad → More Gestures**) and disable any conflicting macOS **Apps** or **Show Desktop** toggles flagged by OVIA's read-only detector.
 
-Turning the toggle off unregisters all callbacks and releases every multitouch device handle immediately (`0.0%` background CPU).
+OVIA never modifies system preferences or restarts the Dock. The animated preview card pauses automatically when the Settings window is inactive, and turning the switch off unregisters all callbacks and releases every device handle (`0.0%` background CPU).
 
----
+</details>
 
-## Building & Testing
+<details>
+<summary>Backups, presets &amp; data safety</summary>
 
-Requires macOS 26.0+, Apple Silicon (`arm64`), and Xcode 26+ (Swift 5 language mode, zero external dependencies).
+- Versioned atomic JSON persistence with automatic recovery from valid history snapshots.
+- **Throttled &amp; deduplicated automatic backups**: pure appearance tweaks (such as dragging the opacity or icon size slider) and duplicate states do not create snapshots; substantive layout changes are throttled to at least 5 minutes apart.
+- One-click **Clear** removes history snapshots without touching your active layout, plus portable JSON **Import / Export** preset files.
+
+</details>
+
+<details>
+<summary>Build &amp; test from source</summary>
+
+Requires macOS 26.0+ (macOS 26 / 27), Apple Silicon (`arm64`), and Xcode 26+ (Swift 5 language mode, zero external dependencies).
 
 ```sh
 # Static analysis
 ./script/build_and_run.sh analyze
 
-# Debug unit and UI lifecycle tests
+# Debug unit, localization & lifecycle tests
 ./script/build_and_run.sh test
 
-# Release stress tests (testable host, not for distribution)
+# Release stress suite (verification only)
 ./script/build_and_run.sh stress
 
 # Standalone Release build
 ./script/build_and_run.sh release
 
-# Build and verify an international UDZO DMG installer
+# Package & verify the international UDZO DMG installer
 ./Scripts/package.sh
 ```
 
-Build artifacts default to `.build-output` (override with `OVIA_OUTPUT_DIR`). Test data stays in a temporary directory (override with `OVIA_TEST_ROOT`).
+Build outputs default to `.build-output` (override with `OVIA_OUTPUT_DIR`). All showcase screenshots in this README were captured from an isolated English system-app sandbox displaying only built-in macOS apps — zero personal or third-party app icons.
 
----
+</details>
 
-## Contributing & Localization
+<details>
+<summary>8-language live switching &amp; contributing</summary>
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and the verification checklist.
+OVIA ships with 8 languages — **English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español** — following macOS automatically with strict English fallback, instant live UI refresh across all windows, menus, and default preset titles, and zero trailing ellipses.
 
-Adding a new language requires only a single translated `.lproj` folder:
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. Adding a language takes three steps:
 
-1. Copy `OVIA/Resources/en.lproj/Localizable.strings` to `OVIA/Resources/<locale>.lproj/Localizable.strings` and translate every value.
+1. Duplicate `OVIA/Resources/en.lproj/Localizable.strings` to `OVIA/Resources/<locale>.lproj/Localizable.strings` and translate all keys.
 2. Register the locale in `OVIA.xcodeproj/project.pbxproj` (`knownRegions`) and `AppLanguage` in `OVIA/Core/Localization.swift`.
-3. Run `./script/build_and_run.sh test` to verify 100% key parity and format-specifier consistency.
+3. Run `./script/build_and_run.sh test` to verify 100% key parity, placeholder safety, ellipsis rules, and layout bounds.
 
----
+</details>
 
 ## License
 
-- **Source code**: Released under the [MIT License](LICENSE).
-- **Brand assets**: The **OVIA** name, wordmark, and app icon remain reserved and are not licensed for trademark use or redistribution as a competing product.
+- **Source code**: [MIT License](LICENSE).
+- **Brand assets**: The **OVIA** name, official wordmark, and application icon remain protected brand assets and may not be redistributed under the same identity.
+
+<br>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
+    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="88">
+  </picture>
+</p>
+<p align="center"><sub>OVIA &nbsp; / &nbsp; APPLICATION LAUNCHER FOR MAC</sub></p>

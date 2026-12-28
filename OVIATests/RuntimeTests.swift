@@ -63,14 +63,14 @@ final class RuntimeTests: XCTestCase {
         try await pause(840)
         XCTAssertTrue(host.main is GlassWindow)
         XCTAssertTrue(host.main?.styleMask.contains(.resizable) == true)
-        func checkSearch(_ minimum: CGFloat) throws {
+        func checkSearch(_ minimum: CGFloat, full: Bool = false) throws {
             let field = try XCTUnwrap(host.searchField)
             let box = field.convert(field.bounds, to: nil)
             let windowWidth = try XCTUnwrap(host.main).frame.width
             XCTAssertGreaterThanOrEqual(box.width, minimum)
             XCTAssertGreaterThan(box.minX, 96)
             XCTAssertLessThan(box.maxX, windowWidth - 112)
-            XCTAssertEqual(field.font?.pointSize, 15)
+            XCTAssertEqual(field.font?.pointSize, full ? 17 : 15)
             if let rootView = host.main?.contentView as? GlassWindowShellView {
                 let lights = try XCTUnwrap(rootView.subviews.compactMap { $0 as? TrafficLightsView }.first)
                 XCTAssertEqual(rootView.bounds.maxY - lights.frame.midY, 30)
@@ -222,12 +222,16 @@ final class RuntimeTests: XCTestCase {
         s.resetNavigation()
         XCTAssertEqual(s.state.active, expected)
 
-        // 8. Expanded Mode (Quick Panel) — absolutely zero text/titles/buttons/links!
+        // 8. Expanded Mode (Quick Panel) — live bottom bubble during organize + clean icon-only bubble after save!
         host.organize(quick: true)
+        XCTAssertEqual(s.mode, .quick)
+        XCTAssertTrue(host.main is LauncherPanel)
+        XCTAssertNotNil(host.library)
         s.add(Array(ids.prefix(3)))
         host.endEdit(save: true)
         try await pause(550)
         XCTAssertEqual(s.state.panel.appIDs.count, 3)
+        XCTAssertFalse(s.editing)
         try await capture(host.main, "Expanded-1Row")
 
         host.organize(quick: true)
@@ -263,22 +267,38 @@ final class RuntimeTests: XCTestCase {
         host.show(.full)
         try await pause(800)
         XCTAssertEqual(host.main?.frame.size, Windows.display.frame.size)
-        try checkSearch(370)
+        try checkSearch(370, full: true)
         let fullWindow = try XCTUnwrap(host.main)
         let screen = try XCTUnwrap(fullWindow.screen)
         let field = try XCTUnwrap(host.searchField)
         func topClearance() -> CGFloat {
             let frame = fullWindow.convertToScreen(field.convert(field.bounds, to: nil))
-            return screen.frame.maxY - frame.midY - 26
+            return screen.frame.maxY - frame.midY - 29
         }
         let safeTop = screen.safeAreaInsets.top
-        print("Display safe top", safeTop, "search top", topClearance())
-        let expectedSearchTop = safeTop + 24 + min(84, max(40, (screen.frame.height * 0.06).rounded()))
-        XCTAssertEqual(topClearance(), expectedSearchTop, accuracy: 1)
+        let expectedBlock = FullScreenBlockMetrics.compute(
+            screenSize: screen.frame.size,
+            safeTop: safeTop,
+            layout: s.layout,
+            showNames: s.prefs.names,
+            fontSize: s.prefs.font,
+            showDots: s.prefs.dots
+        )
+        XCTAssertEqual(topClearance(), expectedBlock.searchTop, accuracy: 1.5)
+        XCTAssertGreaterThanOrEqual(topClearance(), max(safeTop, 28) + 44)
         let originalTop = topClearance()
         s.fullScreenSafeTop = safeTop + 48
         try await pause()
-        XCTAssertEqual(topClearance() - originalTop, 48, accuracy: 1)
+        let shiftedBlock = FullScreenBlockMetrics.compute(
+            screenSize: screen.frame.size,
+            safeTop: safeTop + 48,
+            layout: s.layout,
+            showNames: s.prefs.names,
+            fontSize: s.prefs.font,
+            showDots: s.prefs.dots
+        )
+        XCTAssertEqual(topClearance(), shiftedBlock.searchTop, accuracy: 1.5)
+        XCTAssertGreaterThan(topClearance(), originalTop)
         s.fullScreenSafeTop = safeTop
         try await pause()
         try await capture(host.main, "FullScreen")

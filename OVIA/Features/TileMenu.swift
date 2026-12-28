@@ -36,7 +36,7 @@ extension LauncherView {
             }
             Menu(tr("Add to Preset")) {
                 ForEach(s.state.presets) { layout in
-                    Button(layout.name) {
+                    Button(s.state.displayName(for: layout)) {
                         if let i = s.state.presets.firstIndex(where:{ $0.id == layout.id }) {
                             let existing = Set(layout.appIDs)
                             s.state.presets[i].move(selected.filter { !existing.contains($0) },to:.end(layout.pages.count-1))
@@ -48,7 +48,7 @@ extension LauncherView {
         if !s.quick {
             Menu(tr("Move to Page")) {
                 ForEach(s.layout.pages.indices,id:\.self) { i in
-                    Button("\(tr("Page")) \(i+1)") { s.move(ids,to:.end(i)) }
+                    Button(String(format: tr("Page %d"), i + 1)) { s.move(ids,to:.end(i)) }
                 }
                 Button(tr("New Page"), icon: .add) { s.move(ids,to:.end(s.layout.pages.count)) }
             }.disabled(s.layout.locked)

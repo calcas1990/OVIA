@@ -1,30 +1,162 @@
 import Foundation
 import CoreGraphics
 
+/// Two-stage continuous edge auto-paging while holding a dragged tile or folder
+/// inside the left (`-1`) or right (`+1`) edge hotzone.
+struct GridEdgeTurn {
+    static let initialDelay: TimeInterval = 0.46
+    static let repeatInterval: TimeInterval = 0.70
+
+    private(set) var activeDirection: Int = 0
+    private var enteredAt: TimeInterval = 0
+    private var lastTurnAt: TimeInterval?
+
+    mutating func reset() {
+        activeDirection = 0
+        enteredAt = 0
+        lastTurnAt = nil
+    }
+
+    mutating func step(direction: Int, canTurn: Bool = true, now: TimeInterval) -> Bool {
+        guard direction == -1 || direction == 1 else {
+            reset()
+            return false
+        }
+        if activeDirection != direction {
+            activeDirection = direction
+            enteredAt = now
+            lastTurnAt = nil
+        }
+        guard canTurn else { return false }
+        if let last = lastTurnAt {
+            guard now - last >= Self.repeatInterval - 1e-9 else { return false }
+            lastTurnAt = now
+            return true
+        }
+        guard now - enteredAt >= Self.initialDelay - 1e-9 else { return false }
+        lastTurnAt = now
+        return true
+    }
+}
+
 struct GridHover {
     enum Region: Equatable { case before(Int), center(Int), edge(Int), folderExit }
     private var current: Region?
     private var since: TimeInterval = 0
+    private var edgeTurn = GridEdgeTurn()
 
-    mutating func dwell(_ region: Region, now: TimeInterval) -> Bool {
+    mutating func dwell(_ region: Region, canTurnEdge: Bool = true, now: TimeInterval) -> Bool {
         if current != region {
             current = region
             since = now
+            if case .edge = region {
+                // Handled by edgeTurn direction tracking below.
+            } else {
+                edgeTurn.reset()
+            }
         }
         switch region {
         case .center: return now - since >= 0.36
         case .before: return false
         case .folderExit: return now - since >= 0.18
-        case .edge:
-            guard now - since >= 0.48 else { return false }
-            since = .infinity
-            return true
+        case .edge(let dir):
+            return edgeTurn.step(direction: dir, canTurn: canTurnEdge, now: now)
         }
     }
 
     mutating func reset() {
         current = nil
         since = 0
+        edgeTurn.reset()
+    }
+}
+
+/// Handles page turning via discrete mouse wheel or two-finger trackpad scroll while holding a dragged tile/folder.
+struct GridDragWheel {
+    private var lastTurnTime: TimeInterval = -.infinity
+    private var lastTurnDirection: Int = 0
+    private var trackpadAccumulated: CGFloat = 0
+    private var trackpadLockedDirection: Int = 0
+    let discreteCooldown: TimeInterval = 0.25
+    let trackpadThreshold: CGFloat = 42
+    let trackpadReverseThreshold: CGFloat = 56
+
+    mutating func reset() {
+        lastTurnTime = -.infinity
+        lastTurnDirection = 0
+        trackpadAccumulated = 0
+        trackpadLockedDirection = 0
+    }
+
+    mutating func step(dx: CGFloat,
+                       dy: CGFloat,
+                       began: Bool,
+                       endedOrCancelled: Bool,
+                       isMomentum: Bool,
+                       isTrackpadGesture: Bool,
+                       now: TimeInterval) -> Int {
+        guard !isMomentum else { return 0 }
+
+        if isTrackpadGesture {
+            if began {
+                trackpadAccumulated = 0
+                trackpadLockedDirection = 0
+            }
+            let primary = abs(dx) >= abs(dy) * 0.7 ? dx : dy
+            if primary != 0 {
+                if trackpadLockedDirection != 0 {
+                    let currentDir = primary < 0 ? 1 : -1
+                    if currentDir != trackpadLockedDirection {
+                        trackpadAccumulated += primary
+                        if abs(trackpadAccumulated) >= trackpadReverseThreshold {
+                            trackpadLockedDirection = currentDir
+                            trackpadAccumulated = 0
+                            lastTurnTime = now
+                            lastTurnDirection = currentDir
+                            if endedOrCancelled {
+                                trackpadAccumulated = 0
+                                trackpadLockedDirection = 0
+                            }
+                            return currentDir
+                        }
+                    } else {
+                        trackpadAccumulated = 0
+                    }
+                } else {
+                    trackpadAccumulated += primary
+                    if abs(trackpadAccumulated) >= trackpadThreshold && (now - lastTurnTime >= 0.18) {
+                        let dir = trackpadAccumulated < 0 ? 1 : -1
+                        trackpadLockedDirection = dir
+                        trackpadAccumulated = 0
+                        lastTurnTime = now
+                        lastTurnDirection = dir
+                        if endedOrCancelled {
+                            trackpadAccumulated = 0
+                            trackpadLockedDirection = 0
+                        }
+                        return dir
+                    }
+                }
+            }
+            if endedOrCancelled {
+                trackpadAccumulated = 0
+                trackpadLockedDirection = 0
+            }
+            return 0
+        }
+
+        let primary = abs(dx) > abs(dy) ? dx : dy
+        guard abs(primary) >= 0.05 else { return 0 }
+        let dir = primary < 0 ? 1 : -1
+        let elapsed = now - lastTurnTime
+        if dir == lastTurnDirection {
+            guard elapsed >= discreteCooldown else { return 0 }
+        } else {
+            guard elapsed >= 0.08 else { return 0 }
+        }
+        lastTurnTime = now
+        lastTurnDirection = dir
+        return dir
     }
 }
 

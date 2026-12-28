@@ -111,25 +111,73 @@ extension InitialLayoutTests {
         for _ in 0..<100 where !s.index.ready { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertTrue(s.index.ready)
         let available = s.index.records.values.filter { $0.available && !$0.filtered }
-        let expectedOrder = InitialLayout.orderedForPutBack(Array(available), aliases: s.aliases).map(\.id)
-        XCTAssertGreaterThan(expectedOrder.count, 5)
+        let split = InitialLayout.partitionedForPutBack(Array(available), aliases: s.aliases)
+        let sysIDs = split.system.map(\.id)
+        let thirdIDs = split.thirdParty.map(\.id)
+        let expectedOrder = sysIDs + thirdIDs
+        XCTAssertGreaterThan(sysIDs.count, 3)
 
-        // Start empty draft and put all back -> system first, third-party after
+        // Start empty draft and put all back -> system apps on page 0, third-party apps forced onto a NEW page
         s.state.begin(quick: false, empty: true)
         XCTAssertTrue(s.hasUnorganizedApps)
         s.putAllBackFromLibrary()
         XCTAssertFalse(s.hasUnorganizedApps)
         XCTAssertEqual(s.layout.appIDs, expectedOrder)
-        // Undo restores empty draft
+        if !thirdIDs.isEmpty {
+            XCTAssertGreaterThanOrEqual(s.layout.pages.count, 2)
+            let sysSet = Set(sysIDs)
+            let thirdSet = Set(thirdIDs)
+            XCTAssertTrue(s.layout.pages[0].map(\.id).allSatisfy(sysSet.contains))
+            XCTAssertTrue(s.layout.pages[1].map(\.id).allSatisfy(thirdSet.contains))
+        } else {
+            XCTAssertEqual(s.layout.pages.count, 1)
+        }
+        // Undo restores empty draft in a single step
         s.undo(redo: false)
         XCTAssertTrue(s.layout.appIDs.isEmpty)
         XCTAssertTrue(s.hasUnorganizedApps)
         // Partially populated draft preserves existing item without duplicates
-        let kept = expectedOrder.last!
+        let kept = expectedOrder.first!
         s.add([kept])
         s.putAllBackFromLibrary()
         XCTAssertEqual(s.layout.appIDs.first, kept)
-        XCTAssertEqual(s.layout.appIDs.dropFirst(), ArraySlice(expectedOrder.dropLast()))
-        XCTAssertEqual(Set(s.layout.appIDs).count, expectedOrder.count)
+        XCTAssertEqual(Set(s.layout.appIDs), Set(expectedOrder))
+        XCTAssertEqual(s.layout.appIDs.count, expectedOrder.count)
+    }
+
+    @MainActor func testPutAllBackSingleCategoryProducesNoBlankPages() {
+        let root = TestPaths.unique("PutAllBackSingle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let s = Session(directory: root)
+        let sysA = AppRecord(path: "/System/Applications/Notes.app", name: "Notes", bundleID: "com.apple.Notes", system: true)
+        let sysB = AppRecord(path: "/System/Applications/Maps.app", name: "Maps", bundleID: "com.apple.Maps", system: true)
+        let thirdA = AppRecord(path: "/Applications/Alpha.app", name: "Alpha", bundleID: "com.demo.alpha", system: false)
+        let thirdB = AppRecord(path: "/Applications/Beta.app", name: "Beta", bundleID: "com.demo.beta", system: false)
+
+        // System-only
+        let sysRecords = [sysA.id: sysA, sysB.id: sysB]
+        s.state.begin(quick: false, empty: true)
+        s.applyPutAllBack(systemIDs: [sysA.id, sysB.id], thirdPartyIDs: [], records: sysRecords)
+        XCTAssertEqual(s.layout.pages.count, 1)
+        XCTAssertEqual(s.layout.pages[0].map(\.id), [sysA.id, sysB.id])
+        s.state.draft = nil
+
+        // Third-party-only
+        let thirdRecords = [thirdA.id: thirdA, thirdB.id: thirdB]
+        s.state.begin(quick: false, empty: true)
+        s.applyPutAllBack(systemIDs: [], thirdPartyIDs: [thirdA.id, thirdB.id], records: thirdRecords)
+        XCTAssertEqual(s.layout.pages.count, 1)
+        XCTAssertEqual(s.layout.pages[0].map(\.id), [thirdA.id, thirdB.id])
+        s.state.draft = nil
+
+        // Both present -> strictly separated into two pages even with plenty of slots left on page 0
+        let bothRecords = sysRecords.merging(thirdRecords) { a, _ in a }
+        s.state.begin(quick: false, empty: true)
+        s.applyPutAllBack(systemIDs: [sysA.id, sysB.id], thirdPartyIDs: [thirdA.id, thirdB.id], records: bothRecords)
+        XCTAssertEqual(s.layout.pages.count, 2)
+        XCTAssertEqual(s.layout.pages[0].map(\.id), [sysA.id, sysB.id])
+        XCTAssertEqual(s.layout.pages[1].map(\.id), [thirdA.id, thirdB.id])
+        s.undo(redo: false)
+        XCTAssertEqual(s.layout.pages, [[]])
     }
 }

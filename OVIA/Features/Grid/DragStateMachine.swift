@@ -42,9 +42,6 @@ enum DragPhase: Equatable {
 struct DragStateTracker {
     private(set) var phase: DragPhase = .idle
     let groupDwellDuration: TimeInterval = 0.36
-    let folderOpenDuration: TimeInterval = 0.36
-    let edgeTurnDuration: TimeInterval = 0.48
-    let folderExitDuration: TimeInterval = 0.18
 
     mutating func beginPress(_ id: UUID) {
         phase = .pressed(id: id)

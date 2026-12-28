@@ -15,7 +15,13 @@ esac
 derived="$out/Xcode/Tests"
 if [[ "$mode" == release ]]; then derived="$out/Xcode/Release"; fi
 set --
-if [[ "$mode" == stress ]]; then set -- ENABLE_TESTABILITY=YES ENABLE_HARDENED_RUNTIME=NO; fi
+if [[ "$mode" == release ]]; then
+  set -- DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=all \
+    "OTHER_SWIFT_FLAGS=\$(inherited) -file-prefix-map $repo_root=. -file-prefix-map $HOME=." \
+    "OTHER_CFLAGS=\$(inherited) -ffile-prefix-map=$repo_root=. -ffile-prefix-map=$HOME=."
+elif [[ "$mode" == stress ]]; then
+  set -- ENABLE_TESTABILITY=YES ENABLE_HARDENED_RUNTIME=NO
+fi
 xcodebuild -project OVIA.xcodeproj -scheme OVIA -configuration "$config" -derivedDataPath "$derived" -destination 'platform=macOS,arch=arm64' "$action" "$@"
 app="$derived/Build/Products/$config/OVIA.app"
 case "$mode" in

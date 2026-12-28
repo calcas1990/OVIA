@@ -100,7 +100,7 @@ struct AppIconView: View {
     @State private var identity: UUID?
 
     private var pixels: Int {
-        [32, 64, 96, 128, 160, 192, 256].first { CGFloat($0) >= size * displayScale } ?? 256
+        [32, 64, 96, 128, 160, 192, 256, 384, 512].first { CGFloat($0) >= size * displayScale } ?? 512
     }
 
     private var key: String {

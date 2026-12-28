@@ -26,15 +26,6 @@ struct DockAnchor: Equatable {
     let dockThickness: CGFloat
     let source: DockAnchorSource
 
-    /// Outer visual edge of OVIA's icon facing the desktop along the panel expansion axis.
-    var iconFacingEdge: CGFloat {
-        switch side {
-        case .bottom: return currentIconRect.maxY
-        case .left: return currentIconRect.maxX
-        case .right: return currentIconRect.minX
-        }
-    }
-
     /// Coordinate along the Dock axis (x for bottom, y for left/right).
     var axisCoordinate: CGFloat {
         switch side {
@@ -53,19 +44,6 @@ struct QuickPanelPlacement: Equatable {
     /// - For `.bottom`: distance from `frame.minX` (in `[safeMin, width - safeMin]`).
     /// - For `.left`/`.right`: distance from `frame.maxY` (top-down SwiftUI coordinate).
     let tipOffset: CGFloat
-    /// Gap maintained between the arrow tip and the target icon's facing visual edge.
+    /// Gap maintained between the arrow tip and the static Dock shelf edge.
     let clearance: CGFloat
-    /// Normalized anchor UnitPoint inside the panel (used for reveal/dismiss scaling).
-    var anchorUnitPoint: UnitPoint {
-        switch side {
-        case .bottom:
-            return UnitPoint(x: max(0.05, min(0.95, tipOffset / max(1, frame.width))), y: 1.0)
-        case .left:
-            return UnitPoint(x: 0.0, y: max(0.05, min(0.95, tipOffset / max(1, frame.height))))
-        case .right:
-            return UnitPoint(x: 1.0, y: max(0.05, min(0.95, tipOffset / max(1, frame.height))))
-        }
-    }
 }
-
-import SwiftUI

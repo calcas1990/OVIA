@@ -189,6 +189,52 @@ final class StoreTests: XCTestCase {
         XCTAssertThrowsError(try store.save(sample, automatic: true))
         XCTAssertEqual(try Data(contentsOf: file), future)
     }
+
+    func testAutoBackupThrottlingDeduplicationVisualExclusionAndClearHistory() throws {
+        var fakeClock = Date(timeIntervalSince1970: 1_700_000_000)
+        let wsStore = LayoutStore<Workspace>(
+            directory: directory,
+            validate: { $0.valid() },
+            autoBackupMinInterval: 300,
+            now: { fakeClock },
+            isSubstantiveChange: Workspace.hasSubstantiveLayoutChange
+        )
+
+        var ws = Workspace()
+        let app1 = UUID(), app2 = UUID(), app3 = UUID()
+        ws.active.move([app1], to: .end(0))
+        try wsStore.save(ws, automatic: true)
+        XCTAssertEqual(wsStore.history().count, 0)
+
+        // Pure appearance / slider tweaks must NOT create auto backups
+        ws.preferences.opacity = 0.4
+        ws.active.icon = 88
+        ws.frames["window"] = CGRect(x: 10, y: 10, width: 900, height: 640)
+        try wsStore.save(ws, automatic: true)
+        XCTAssertEqual(wsStore.history().count, 0)
+
+        // First substantive change writes exactly 1 auto backup
+        ws.active.move([app2], to: .end(0))
+        try wsStore.save(ws, automatic: true)
+        XCTAssertEqual(wsStore.history().count, 1)
+
+        // Repeated substantive changes within 5-minute throttle window must NOT spam backups
+        fakeClock = fakeClock.addingTimeInterval(60)
+        ws.active.move([app3], to: .end(0))
+        try wsStore.save(ws, automatic: true)
+        XCTAssertEqual(wsStore.history().count, 1)
+
+        // After 5 minutes (>= 300s), next substantive change writes a new backup
+        fakeClock = fakeClock.addingTimeInterval(300)
+        ws.active.remove([app3])
+        try wsStore.save(ws, automatic: true)
+        XCTAssertEqual(wsStore.history().count, 2)
+
+        // Clearing history deletes all snapshots while keeping state.json intact
+        try wsStore.clearHistory()
+        XCTAssertTrue(wsStore.history().isEmpty)
+        XCTAssertEqual(try wsStore.load(), ws)
+    }
 }
 
 final class EntryPointTests: XCTestCase {

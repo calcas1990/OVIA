@@ -1,98 +1,234 @@
 import AppKit
 
-/// Event-driven Dock anchor tracker active ONLY while the Expanded Mode panel is visible.
-/// Stops and releases all monitors immediately when the panel hides.
+/// Event-driven live Dock anchor tracker active ONLY while the Expanded Mode panel is visible.
+/// Tracks OVIA's live horizontal Dock center at 60fps when the user moves the pointer across a
+/// magnified Dock (so the bottom pointer arrow glides smoothly left/right while the bubble body
+/// stays calm and the perpendicular vertical baseline stays 100% locked), and releases all monitors
+/// immediately when dismissed (0.0% idle CPU).
 @MainActor
 final class DockFollowTracker {
+    /// `(placement, source, exitedDockBand)`
     var onUpdate: ((QuickPanelPlacement, DockAnchorSource) -> Void)?
+    var onDockBandTransition: ((Bool) -> Void)?
+    /// Optional deterministic override for unit tests simulating live OVIA Dock icon movement.
+    var testAnchorOverride: ((NSScreen, DockConfiguration) -> DockAnchor?)?
 
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var pendingDispatch: DispatchWorkItem?
-    private var settleDispatch: DispatchWorkItem?
+    private var settleWork: DispatchWorkItem?
     private var probe: AccessibilityDockProbe?
+    private var workspaceTokens: [NSObjectProtocol] = []
     private var active = false
 
     private var configuration = DockConfiguration.readCurrent()
-    private var targetScreenFrame = CGRect.zero
-    private var targetVisibleFrame = CGRect.zero
-    private var triggerPoint = CGPoint.zero
+    private var targetScreen: NSScreen?
+    private var dockClickHint: CGPoint?
     private var panelSize = CGSize.zero
     private var lastPlacement: QuickPanelPlacement?
     private var lastAxisOrigin: CGFloat?
     private var lastUpdateTime: TimeInterval = 0
+    private var wasInDockBand = false
 
     func start(screen: NSScreen,
-               triggerPoint: CGPoint,
+               dockClickHint: CGPoint?,
                panelSize: CGSize) -> (QuickPanelPlacement, DockAnchorSource) {
         stop()
         configuration = DockConfiguration.readCurrent()
-        targetScreenFrame = screen.frame
-        targetVisibleFrame = screen.visibleFrame
-        self.triggerPoint = triggerPoint
+        targetScreen = screen
+        self.dockClickHint = dockClickHint
         self.panelSize = panelSize
         active = true
-        if AccessibilityDockProbe.isAlreadyGranted { probe = AccessibilityDockProbe() }
+        if AccessibilityDockProbe.isAlreadyGranted {
+            let p = AccessibilityDockProbe()
+            p.invalidateCache()
+            probe = p
+        }
 
-        let (anchor, _) = currentAnchor(cursorPoint: NSEvent.mouseLocation)
+        let cursor = NSEvent.mouseLocation
+        wasInDockBand = QuickPanelPositioner.isPointInDockBand(cursor,
+                                                               screen: screen.frame,
+                                                               visible: screen.visibleFrame,
+                                                               configuration: configuration)
+        let (anchor, _) = resolveLiveAnchor(screen: screen, dockClickHint: dockClickHint, cursorPoint: cursor)
         let placement = QuickPanelPositioner.resolve(anchor: anchor, size: panelSize)
         lastPlacement = placement
         lastAxisOrigin = anchor.side == .bottom ? placement.frame.minX : placement.frame.minY
 
-        sampleAfterDockAnimation()
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+        // Event-driven 60fps pointer tracking while visible (0% CPU when mouse is idle or panel hidden).
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseUp]) { [weak self] _ in
             Task { @MainActor in self?.scheduleSample() }
         }
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             self?.scheduleSample()
             return event
         }
+
+        // Event-driven horizontal re-sync when apps launch or quit (shifting Dock slots laterally).
+        let nc = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification,
+                     NSWorkspace.didTerminateApplicationNotification] {
+            let tok = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.probe?.invalidateCache()
+                    self?.lastAxisOrigin = nil
+                    self?.scheduleTrailingSettle(delay: 0.22)
+                }
+            }
+            workspaceTokens.append(tok)
+        }
+        scheduleTrailingSettle(delay: 0.26)
+
         return (placement, anchor.source)
     }
 
     func updatePanelSize(_ size: CGSize) -> QuickPanelPlacement? {
-        guard active else { return nil }
+        guard active, let screen = targetScreen ?? NSScreen.main else { return nil }
+        configuration = DockConfiguration.readCurrent()
         panelSize = size
-        let (anchor, _) = currentAnchor(cursorPoint: NSEvent.mouseLocation)
-        let placement = QuickPanelPositioner.resolve(anchor: anchor, size: size)
+        let (anchor, _) = resolveLiveAnchor(screen: screen, dockClickHint: nil, cursorPoint: NSEvent.mouseLocation)
+        var placement = QuickPanelPositioner.resolve(anchor: anchor, size: size)
+        if let prev = lastPlacement, prev.side == placement.side {
+            var lockedFrame = placement.frame
+            switch placement.side {
+            case .bottom: lockedFrame.origin.y = prev.frame.minY
+            case .left, .right: lockedFrame.origin.x = prev.frame.minX
+            }
+            placement = QuickPanelPlacement(side: placement.side,
+                                            frame: lockedFrame,
+                                            tipOffset: placement.tipOffset,
+                                            clearance: placement.clearance)
+        }
         lastPlacement = placement
         lastAxisOrigin = anchor.side == .bottom ? placement.frame.minX : placement.frame.minY
         return placement
     }
 
-    func stop() {
-        active = false
-        pendingDispatch?.cancel()
-        pendingDispatch = nil
-        settleDispatch?.cancel()
-        settleDispatch = nil
-        probe = nil
-        if let globalMonitor {
-            NSEvent.removeMonitor(globalMonitor)
-            self.globalMonitor = nil
+    /// Deterministic evaluation for unit tests sweeping a synthetic cursor across the Dock.
+    func evaluate(cursorPoint: CGPoint,
+                  bundleURL: URL = Bundle.main.bundleURL) -> (QuickPanelPlacement, DockAnchorSource) {
+        let screen = targetScreen ?? NSScreen.main ?? NSScreen.screens[0]
+        let (anchor, source) = resolveLiveAnchor(screen: screen,
+                                                 dockClickHint: nil,
+                                                 bundleURL: bundleURL,
+                                                 cursorPoint: cursorPoint)
+        var next = QuickPanelPositioner.resolve(anchor: anchor,
+                                                size: panelSize,
+                                                stabilizedAxisOrigin: lastAxisOrigin)
+        if let prev = lastPlacement, prev.side == next.side {
+            var lockedFrame = next.frame
+            switch next.side {
+            case .bottom: lockedFrame.origin.y = prev.frame.minY
+            case .left, .right: lockedFrame.origin.x = prev.frame.minX
+            }
+            next = QuickPanelPlacement(side: next.side,
+                                       frame: lockedFrame,
+                                       tipOffset: next.tipOffset,
+                                       clearance: next.clearance)
         }
-        if let localMonitor {
-            NSEvent.removeMonitor(localMonitor)
-            self.localMonitor = nil
-        }
-        lastPlacement = nil
-        lastAxisOrigin = nil
+        return (next, source)
     }
 
-    /// Manually evaluates a synthetic cursor position (used by verification/tests).
-    func evaluate(cursorPoint: CGPoint) -> (QuickPanelPlacement, DockAnchorSource) {
-        let (anchor, _) = currentAnchor(cursorPoint: cursorPoint)
-        let placement = QuickPanelPositioner.resolve(
-            anchor: anchor,
-            size: panelSize,
-            stabilizedAxisOrigin: lastAxisOrigin
+    /// Fresh anchor lookup used by both live presentation and Expanded Organize Mode.
+    func resolveLiveAnchor(screen: NSScreen,
+                           dockClickHint: CGPoint? = nil,
+                           bundleURL: URL = Bundle.main.bundleURL,
+                           cursorPoint: CGPoint = NSEvent.mouseLocation) -> (DockAnchor, DockAnchorSource) {
+        let cfg = DockConfiguration.readCurrent()
+        configuration = cfg
+        if let custom = testAnchorOverride?(screen, cfg) {
+            return (custom, custom.source)
+        }
+
+        let liveProbe = probe ?? (AccessibilityDockProbe.isAlreadyGranted ? AccessibilityDockProbe() : nil)
+        if let raw = liveProbe?.locateOVIA(configuration: cfg, bundleURL: bundleURL) {
+            let s = raw.screen
+            let staticThickness = max(
+                raw.side == .bottom ? s.visibleFrame.minY - s.frame.minY :
+                raw.side == .left ? s.visibleFrame.minX - s.frame.minX :
+                s.frame.maxX - s.visibleFrame.maxX,
+                cfg.estimatedBaseThickness
+            )
+            let anchor = DockAnchor(
+                screenFrame: s.frame,
+                visibleFrame: s.visibleFrame,
+                side: raw.side,
+                baseCenter: raw.liveCenter,
+                currentCenter: raw.liveCenter,
+                currentIconRect: raw.appKitRect,
+                obstacleEdge: raw.maxNeighborFacingEdge,
+                dockThickness: staticThickness,
+                source: .accessibilityExact
+            )
+            return (anchor, .accessibilityExact)
+        }
+
+        let staticSlotCenter = QuickPanelPositioner.estimateDockSlotCenter(
+            bundleURL: bundleURL,
+            screen: screen.frame,
+            visible: screen.visibleFrame,
+            configuration: cfg,
+            cursorPoint: nil
         )
-        return (placement, anchor.source)
+        let liveSlotCenter = QuickPanelPositioner.estimateDockSlotCenter(
+            bundleURL: bundleURL,
+            screen: screen.frame,
+            visible: screen.visibleFrame,
+            configuration: cfg,
+            cursorPoint: cursorPoint
+        )
+        let validDockClick: CGPoint? = {
+            guard let pt = dockClickHint,
+                  QuickPanelPositioner.isPointInDockBand(pt, screen: screen.frame, visible: screen.visibleFrame, configuration: cfg) else {
+                return nil
+            }
+            return pt
+        }()
+
+        if let liveSlotCenter, let staticSlotCenter {
+            let useClickFallback: Bool = {
+                guard let click = validDockClick else { return false }
+                let pitch = cfg.tileSize + 2
+                let axisDelta = cfg.orientation == .bottom ? abs(click.x - staticSlotCenter.x) : abs(click.y - staticSlotCenter.y)
+                return axisDelta > pitch * 1.6
+            }()
+            if !useClickFallback {
+                // `liveSlotCenter` already incorporates exact per-slot asymmetric magnification shift;
+                // pass `cursorPoint: liveSlotCenter` so `estimatedAnchor` does not double-apply shift.
+                let estimated = QuickPanelPositioner.estimatedAnchor(
+                    screen: screen.frame,
+                    visible: screen.visibleFrame,
+                    triggerPoint: liveSlotCenter,
+                    cursorPoint: liveSlotCenter,
+                    configuration: cfg
+                )
+                return (estimated, .dockModelEstimated)
+            }
+        }
+
+        let fallbackBase: CGPoint
+        if let click = validDockClick {
+            fallbackBase = click
+        } else {
+            switch cfg.orientation {
+            case .bottom: fallbackBase = CGPoint(x: screen.visibleFrame.midX, y: screen.frame.minY + 24)
+            case .left: fallbackBase = CGPoint(x: screen.frame.minX + 24, y: screen.visibleFrame.midY)
+            case .right: fallbackBase = CGPoint(x: screen.frame.maxX - 24, y: screen.visibleFrame.midY)
+            }
+        }
+        let estimated = QuickPanelPositioner.estimatedAnchor(
+            screen: screen.frame,
+            visible: screen.visibleFrame,
+            triggerPoint: fallbackBase,
+            cursorPoint: cursorPoint,
+            configuration: cfg
+        )
+        return (estimated, .dockModelEstimated)
     }
 
     private func scheduleSample() {
         guard active else { return }
-        sampleAfterDockAnimation()
+        scheduleTrailingSettle(delay: 0.28)
         let now = ProcessInfo.processInfo.systemUptime
         let elapsed = now - lastUpdateTime
         if elapsed >= 0.016 {
@@ -111,28 +247,44 @@ final class DockFollowTracker {
         }
     }
 
-    // Dock tiles keep moving after the final mouse event. Take one trailing
-    // measurement when that animation settles, never poll while idle.
-    private func sampleAfterDockAnimation() {
-        guard probe != nil else { return }
-        settleDispatch?.cancel()
+    private func scheduleTrailingSettle(delay: TimeInterval) {
+        guard active else { return }
+        settleWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.active else { return }
-            self.settleDispatch = nil
+            self.settleWork = nil
             self.performSample()
         }
-        settleDispatch = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: work)
+        settleWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func performSample() {
-        guard active else { return }
-        let (anchor, _) = currentAnchor(cursorPoint: NSEvent.mouseLocation)
-        let next = QuickPanelPositioner.resolve(
-            anchor: anchor,
-            size: panelSize,
-            stabilizedAxisOrigin: lastAxisOrigin
-        )
+        guard active, let screen = targetScreen ?? NSScreen.main else { return }
+        let cursor = NSEvent.mouseLocation
+        let inBand = QuickPanelPositioner.isPointInDockBand(cursor,
+                                                            screen: screen.frame,
+                                                            visible: screen.visibleFrame,
+                                                            configuration: configuration)
+        let exitedBand = wasInDockBand && !inBand
+        wasInDockBand = inBand
+
+        let (anchor, _) = resolveLiveAnchor(screen: screen, dockClickHint: nil, cursorPoint: cursor)
+        var next = QuickPanelPositioner.resolve(anchor: anchor,
+                                                size: panelSize,
+                                                stabilizedAxisOrigin: lastAxisOrigin)
+        // Strictly preserve the locked perpendicular baseline (`minY` for bottom, `minX` for left/right).
+        if let prev = lastPlacement, prev.side == next.side {
+            var lockedFrame = next.frame
+            switch next.side {
+            case .bottom: lockedFrame.origin.y = prev.frame.minY
+            case .left, .right: lockedFrame.origin.x = prev.frame.minX
+            }
+            next = QuickPanelPlacement(side: next.side,
+                                       frame: lockedFrame,
+                                       tipOffset: next.tipOffset,
+                                       clearance: next.clearance)
+        }
         if let prev = lastPlacement,
            abs(next.frame.minX - prev.frame.minX) < 0.5,
            abs(next.frame.minY - prev.frame.minY) < 0.5,
@@ -141,38 +293,36 @@ final class DockFollowTracker {
         }
         lastPlacement = next
         lastAxisOrigin = anchor.side == .bottom ? next.frame.minX : next.frame.minY
+        if exitedBand {
+            onDockBandTransition?(false)
+        }
         onUpdate?(next, anchor.source)
     }
 
-    private func currentAnchor(cursorPoint: CGPoint) -> (DockAnchor, DockAnchorSource) {
-        // Passive AX probe — only runs if the user already granted Accessibility externally.
-        if let raw = probe?.locateOVIA(configuration: configuration) {
-            let anchor = DockAnchor(
-                screenFrame: raw.screen.frame,
-                visibleFrame: raw.screen.visibleFrame,
-                side: raw.side,
-                baseCenter: CGPoint(x: raw.appKitRect.midX, y: raw.appKitRect.midY),
-                currentCenter: CGPoint(x: raw.appKitRect.midX, y: raw.appKitRect.midY),
-                currentIconRect: raw.appKitRect,
-                obstacleEdge: raw.maxNeighborFacingEdge,
-                dockThickness: max(
-                    raw.side == .bottom ? raw.screen.visibleFrame.minY - raw.screen.frame.minY :
-                    raw.side == .left ? raw.screen.visibleFrame.minX - raw.screen.frame.minX :
-                    raw.screen.frame.maxX - raw.screen.visibleFrame.maxX,
-                    configuration.estimatedBaseThickness
-                ),
-                source: .accessibilityExact
-            )
-            return (anchor, .accessibilityExact)
+    func stop() {
+        active = false
+        pendingDispatch?.cancel()
+        pendingDispatch = nil
+        settleWork?.cancel()
+        settleWork = nil
+        probe?.invalidateCache()
+        probe = nil
+        if let globalMonitor {
+            NSEvent.removeMonitor(globalMonitor)
+            self.globalMonitor = nil
         }
-
-        let estimated = QuickPanelPositioner.estimatedAnchor(
-            screen: targetScreenFrame,
-            visible: targetVisibleFrame,
-            triggerPoint: triggerPoint,
-            cursorPoint: cursorPoint,
-            configuration: configuration
-        )
-        return (estimated, .dockModelEstimated)
+        if let localMonitor {
+            NSEvent.removeMonitor(localMonitor)
+            self.localMonitor = nil
+        }
+        for tok in workspaceTokens {
+            NSWorkspace.shared.notificationCenter.removeObserver(tok)
+        }
+        workspaceTokens.removeAll()
+        targetScreen = nil
+        dockClickHint = nil
+        lastPlacement = nil
+        lastAxisOrigin = nil
+        wasInDockBand = false
     }
 }

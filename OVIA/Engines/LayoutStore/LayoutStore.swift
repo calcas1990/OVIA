@@ -17,16 +17,27 @@ final class LayoutStore<State: Codable> {
 
     private let root: URL
     private let validate: (State) -> Bool
+    private let autoBackupMinInterval: TimeInterval
+    private let now: () -> Date
+    private let isSubstantiveChange: ((State, State) -> Bool)?
     private var current: URL { root.appendingPathComponent("state.json") }
     private var snapshots: URL { root.appendingPathComponent("History", isDirectory: true) }
     private let files = FileManager.default
     private let maxBytes = 16 * 1024 * 1024
     private var lastData: Data?
+    private var lastAutoBackupDate: Date?
     private(set) var recoveredFrom: URL?
 
-    init(directory: URL, validate: @escaping (State) -> Bool) {
+    init(directory: URL,
+         validate: @escaping (State) -> Bool,
+         autoBackupMinInterval: TimeInterval = 0,
+         now: @escaping () -> Date = Date.init,
+         isSubstantiveChange: ((State, State) -> Bool)? = nil) {
         self.root = directory
         self.validate = validate
+        self.autoBackupMinInterval = autoBackupMinInterval
+        self.now = now
+        self.isSubstantiveChange = isSubstantiveChange
     }
 
     func load() throws -> State? {
@@ -68,8 +79,13 @@ final class LayoutStore<State: Codable> {
                 let quarantine = root.appendingPathComponent("damaged-\(UUID()).json")
                 try previous.write(to: quarantine, options: .withoutOverwriting)
             } else {
-                _ = try decode(previous)
-                if automatic { try snapshot(previous, automatic: true) }
+                let prevState = try decode(previous)
+                if automatic {
+                    let substantive = isSubstantiveChange?(prevState, state) ?? true
+                    if substantive && shouldWriteAutoBackup(for: previous) {
+                        try snapshot(previous, automatic: true)
+                    }
+                }
             }
         }
         try data.write(to: current, options: .atomic)
@@ -99,12 +115,42 @@ final class LayoutStore<State: Codable> {
         try encode(state).write(to: url, options: .atomic)
     }
 
+    func clearHistory() throws {
+        let entries = history()
+        for file in entries {
+            let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            if info.isRegularFile == true && info.isSymbolicLink != true {
+                try files.removeItem(at: file)
+            }
+        }
+        lastAutoBackupDate = nil
+    }
+
+    private func shouldWriteAutoBackup(for previousData: Data) -> Bool {
+        let currentTime = now()
+        let latestAuto = history().first { $0.lastPathComponent.contains("_auto_") }
+        if lastAutoBackupDate == nil, let latestAuto,
+           let stamp = Double(latestAuto.lastPathComponent.prefix(while: \.isNumber)) {
+            lastAutoBackupDate = Date(timeIntervalSince1970: stamp / 1_000_000)
+        }
+        if autoBackupMinInterval > 0, let last = lastAutoBackupDate,
+           currentTime.timeIntervalSince(last) < autoBackupMinInterval {
+            return false
+        }
+        if let latestAuto, let existing = try? boundedData(latestAuto), existing == previousData {
+            return false
+        }
+        return true
+    }
+
     private func snapshot(_ data: Data, automatic: Bool) throws {
         try files.createDirectory(at: snapshots, withIntermediateDirectories: true)
         let kind = automatic ? "_auto_" : "_manual_"
-        let stamp = UInt64(Date().timeIntervalSince1970 * 1_000_000)
+        let currentTime = now()
+        let stamp = UInt64(currentTime.timeIntervalSince1970 * 1_000_000)
         let url = snapshots.appendingPathComponent("\(stamp)\(kind)\(UUID()).json")
         try data.write(to: url, options: .atomic)
+        if automatic { lastAutoBackupDate = currentTime }
         // Automatic saves never evict a manual backup.
         let matching = history().filter { $0.lastPathComponent.contains(kind) }
         for expired in matching.dropFirst(20) {

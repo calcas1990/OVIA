@@ -124,6 +124,13 @@ struct Workspace: Codable, Equatable {
         set { if draft != nil { draft?.layout = newValue } else { active = newValue } }
     }
 
+    func displayName(for preset: Layout) -> String {
+        if preset.id == primary && isBuiltInDefaultPresetName(preset.name) {
+            return tr("Default")
+        }
+        return preset.name
+    }
+
     // An empty user preset, a saved draft or even an explicit gap is intentional.
     var awaitingInitialLayout: Bool {
         !initialized && presets.count == 1 && draft == nil && known.isEmpty &&
@@ -162,52 +169,41 @@ struct Workspace: Codable, Equatable {
             layout.hidden = []
             layout.defaultPage = 0
         } else if !quick {
-            // Pull previously auto-placed tail pages back into the Unorganized window
-            // while keeping every manual page, folder, and custom gap intact.
-            var manualPages: [[Tile]] = []
-            var manualOrigins: [PageOrigin] = []
-            for i in layout.pages.indices where layout.pageOrigins[i] == .manual {
-                manualPages.append(layout.pages[i])
-                manualOrigins.append(.manual)
-            }
-            if manualPages.isEmpty {
+            // Directly curate the finished layout ("成品页") in place: preserve 100% of existing
+            // pages, apps, folders, and gaps without yanking pages back into Unorganized.
+            if layout.pages.isEmpty {
                 layout.pages = [[]]
-                layout.pageOrigins = [.manual]
-            } else {
-                layout.pages = manualPages
-                layout.pageOrigins = manualOrigins
             }
-            layout.defaultPage = min(layout.defaultPage, layout.pages.count - 1)
+            layout.pageOrigins = Array(repeating: .manual, count: layout.pages.count)
+            layout.defaultPage = min(layout.defaultPage, max(0, layout.pages.count - 1))
         }
         draft = Draft(quick: quick, layout: layout, aliases: aliases)
     }
 
-    /// Commits the draft. For the main launcher, any remaining unorganized apps are
-    /// appended onto brand-new automatic tail pages without touching manual slots.
-    /// Quick Panel NEVER auto-fills remaining apps.
-    mutating func finish(allAvailableIDs: [UUID]? = nil, pageCapacity: Int? = nil) {
+    /// Commits the draft. For the main launcher, strips any blank pages (trailing or intermediate)
+    /// and saves ONLY the pages curated on the canvas — leaving unplaced apps in the Unorganized pool.
+    mutating func finish() {
         guard let d = draft else { return }
         var committed = d.layout
         committed.ensureOriginsAligned()
-        if !d.quick, let available = allAvailableIDs {
-            let cap = max(1, pageCapacity ?? (committed.resolvedColumns * committed.resolvedRows))
-            let placed = Set(committed.appIDs)
-            let remaining = available.filter { !placed.contains($0) && !committed.hidden.contains($0) }
-            if !remaining.isEmpty {
-                let allManualEmpty = committed.pages.allSatisfy { $0.allSatisfy(\.isGap) }
-                var pages = allManualEmpty ? [] : committed.pages
-                var origins = allManualEmpty ? [] : committed.pageOrigins
-                var offset = 0
-                while offset < remaining.count {
-                    let slice = Array(remaining[offset..<min(offset + cap, remaining.count)])
-                    pages.append(slice.map { Tile(id: $0) })
-                    origins.append(.automatic)
-                    offset += cap
+        if !d.quick {
+            var nonBlankPages: [[Tile]] = []
+            var nonBlankOrigins: [PageOrigin] = []
+            for i in committed.pages.indices {
+                let page = committed.pages[i]
+                if page.contains(where: { !$0.isGap }) {
+                    nonBlankPages.append(page)
+                    nonBlankOrigins.append(.manual)
                 }
-                committed.pages = pages
-                committed.pageOrigins = origins
-                committed.defaultPage = min(committed.defaultPage, max(0, pages.count - 1))
             }
+            if nonBlankPages.isEmpty {
+                committed.pages = [[]]
+                committed.pageOrigins = [.manual]
+            } else {
+                committed.pages = nonBlankPages
+                committed.pageOrigins = nonBlankOrigins
+            }
+            committed.defaultPage = min(committed.defaultPage, max(0, committed.pages.count - 1))
         }
         if d.quick { panel = committed } else { active = committed }
         aliases = d.aliases
@@ -227,6 +223,18 @@ struct Workspace: Codable, Equatable {
               Set(panels.keys).isSubset(of: ids), panels.values.allSatisfy(validPanel) else { return false }
         if let d = draft { return d.quick ? validPanel(d.layout) && d.layout.id == panel.id : d.layout.valid() && d.layout.id == current }
         return true
+    }
+
+    /// Returns true only when meaningful layout data changed (presets, tile placement, folders,
+    /// panel contents, aliases, hidden set, or grid dimensions). Visual sliders, opacity,
+    /// window frame drags, and last-page memory do NOT trigger automatic backups.
+    static func hasSubstantiveLayoutChange(_ lhs: Workspace, _ rhs: Workspace) -> Bool {
+        if lhs.current != rhs.current || lhs.primary != rhs.primary { return true }
+        if lhs.aliases != rhs.aliases { return true }
+        if lhs.presets.map(\.structuralSignature) != rhs.presets.map(\.structuralSignature) { return true }
+        if lhs.global.structuralSignature != rhs.global.structuralSignature { return true }
+        if lhs.panels.mapValues(\.structuralSignature) != rhs.panels.mapValues(\.structuralSignature) { return true }
+        return false
     }
 }
 

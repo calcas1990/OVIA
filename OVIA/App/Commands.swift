@@ -25,14 +25,29 @@ extension Controller {
             guard let self, !self.s.editing else { return }
             switch action {
             case .open:
+                // Mirrors native macOS Apps toggle: pinch opens when hidden and toggles closed when visible.
                 if self.presentation == .hidden || self.presentation == .dismissing {
                     self.show(self.s.prefs.launchMode)
+                } else if self.presentation == .visible || self.presentation == .presenting {
+                    self.dismiss()
                 }
             case .close:
                 if self.presentation == .visible || self.presentation == .presenting {
                     self.dismiss()
                 }
             }
+        }
+        trackpadGesture.onSpreadProgress = { [weak self] progress in
+            guard let self, !self.s.editing, self.s.motion,
+                  self.presentation == .visible,
+                  let glass = self.main as? GlassWindow else { return }
+            glass.applyInteractiveDismissProgress(progress)
+        }
+        trackpadGesture.onSpreadCancel = { [weak self] in
+            guard let self, !self.s.editing,
+                  self.presentation == .visible,
+                  let glass = self.main as? GlassWindow else { return }
+            glass.cancelInteractiveDismiss(motion: self.s.motion)
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let w = self.main, w.isKeyWindow, event.window === w,
@@ -86,6 +101,7 @@ extension Controller {
             status.menu = menu
             status.button?.performClick(nil)
         } else {
+            if !s.editing && Date().timeIntervalSince(lastBlur) < 0.22 { return }
             toggleActiveMode()
         }
     }
@@ -98,16 +114,16 @@ extension Controller {
 
     func dockMenu() -> NSMenu {
         let menu = NSMenu()
-        item(menu, tr("Organize…"), "organize", icon: .organize)
-        item(menu, tr("Settings…"), "settings", icon: .settings)
+        item(menu, tr("Organize"), "organize", icon: .organize)
+        item(menu, tr("Settings"), "settings", icon: .settings)
         return menu
     }
 
     func statusMenu() -> NSMenu {
         let menu = NSMenu()
-        item(menu, tr("Open or Hide OVIA"), "toggleActive", icon: .grid)
-        item(menu, tr("Organize…"), "organize", "e", icon: .organize)
-        item(menu, tr("Settings…"), "settings", ",", icon: .settings)
+        item(menu, tr("Open or Hide OVIA"), "toggleActive", icon: .brandMark)
+        item(menu, tr("Organize"), "organize", "e", icon: .organize)
+        item(menu, tr("Settings"), "settings", ",", icon: .settings)
         menu.addItem(.separator())
         item(menu, tr("Quit OVIA"), "quit", "q", icon: .quit)
         return menu
@@ -132,9 +148,9 @@ extension Controller {
         let bar = NSMenu()
         let app = NSMenu()
         item(app, tr("About OVIA"), "about")
-        item(app, tr("Settings…"), "settings", ",")
+        item(app, tr("Settings"), "settings", ",")
         app.addItem(.separator())
-        item(app, tr("Organize…"), "organize", "e")
+        item(app, tr("Organize"), "organize", "e")
         app.addItem(.separator())
         item(app, tr("Quit OVIA"), "quit", "q")
         submenu(bar, "OVIA", app)
@@ -193,11 +209,17 @@ extension Controller {
         w.makeKeyAndOrderFront(nil)
     }
 
-    func alert(_ text: String, _ button: String? = nil, _ field: NSTextField? = nil) -> Bool {
+    /// Presents a native macOS alert strictly using default system button styling:
+    /// right button follows macOS Accent Color; left button is neutral gray. Never destructive/red.
+    func alert(_ text: String, _ button: String? = nil, cancelButton: String? = nil, _ field: NSTextField? = nil) -> Bool {
         let a = NSAlert()
         a.messageText = text
-        a.addButton(withTitle: button ?? tr("OK"))
-        if button != nil { a.addButton(withTitle: tr("Cancel")) }
+        let primary = a.addButton(withTitle: button ?? tr("OK"))
+        primary.hasDestructiveAction = false
+        if button != nil {
+            let secondary = a.addButton(withTitle: cancelButton ?? tr("Cancel"))
+            secondary.hasDestructiveAction = false
+        }
         if let field { a.accessoryView = field; a.window.initialFirstResponder = field }
         transitioning = true
         defer { transitioning = false }
@@ -205,7 +227,9 @@ extension Controller {
         return a.runModal() == .alertFirstButtonReturn
     }
     func inform(_ text: String) { _ = alert(text) }
-    func confirm(_ text: String) -> Bool { alert(text, tr("Continue")) }
+    func confirm(_ text: String, confirmTitle: String, cancelTitle: String? = nil) -> Bool {
+        alert(text, confirmTitle, cancelButton: cancelTitle)
+    }
     func ask(_ title: String, value: String = "") -> String? {
         let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 280, height: 26))
         field.stringValue = value

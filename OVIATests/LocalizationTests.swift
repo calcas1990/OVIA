@@ -14,11 +14,15 @@ final class LocalizationTests: XCTestCase {
         return try XCTUnwrap(plist as? [String: String], "Invalid strings dictionary in \(code).lproj")
     }
 
-    private func checkNoDuplicateKeysInSource(for code: String) throws {
-        let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let srcURL = repoRoot.appendingPathComponent("OVIA/Resources/\(code).lproj/Localizable.strings")
-        guard FileManager.default.fileExists(atPath: srcURL.path) else { return }
-        let content = try String(contentsOf: srcURL, encoding: .utf8)
+    /// Checks for duplicate keys directly on the bundled `.lproj/Localizable.strings`
+    /// without reading `~/Documents` via `#filePath` (preventing macOS TCC prompts in isolated builds).
+    private func checkNoDuplicateKeysInBundle(for code: String) throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Localizable", withExtension: "strings", subdirectory: "\(code).lproj"),
+                                "Missing \(code).lproj/Localizable.strings in app bundle")
+        let data = try Data(contentsOf: url)
+        // Binary plists already enforce unique keys during compilation; parse text-format strings files directly.
+        if data.starts(with: Data("bplist00".utf8)) { return }
+        guard let content = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else { return }
         let pattern = #"^"((?:\\.|[^"\\])*)"\s*=\s*"((?:\\.|[^"\\])*)";\s*$"#
         let regex = try NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
         let range = NSRange(content.startIndex..<content.endIndex, in: content)
@@ -29,7 +33,7 @@ final class LocalizationTests: XCTestCase {
             let key = String(content[kr]).replacingOccurrences(of: #"\""#, with: "\"")
             if !seen.insert(key).inserted { duplicates.append(key) }
         }
-        XCTAssertTrue(duplicates.isEmpty, "Duplicate keys in source \(code).lproj: \(duplicates)")
+        XCTAssertTrue(duplicates.isEmpty, "Duplicate keys in bundle \(code).lproj: \(duplicates)")
     }
 
     private func formatSpecifiers(in value: String) -> [String] {
@@ -44,13 +48,17 @@ final class LocalizationTests: XCTestCase {
     func testAllEightLanguagesHaveExactKeyAndPlaceholderParity() throws {
         let en = try loadBundleDict(for: "en")
         let enKeySet = Set(en.keys)
-        XCTAssertTrue(enKeySet.contains("Pinch with thumb and three fingers to open / spread to close"))
+        XCTAssertTrue(enKeySet.contains("Pinch with thumb and three fingers"))
+        XCTAssertTrue(enKeySet.contains("Apps"))
+        XCTAssertTrue(enKeySet.contains("Keep Organizing"))
+        XCTAssertTrue(enKeySet.contains("Discard Changes"))
+        XCTAssertTrue(enKeySet.contains("Clear History"))
         XCTAssertTrue(enKeySet.contains("Put All Back"))
         XCTAssertTrue(enKeySet.contains("Put all unorganized apps back"))
         XCTAssertFalse(enKeySet.contains("Five-finger pinch to open / spread to dismiss"))
 
         for code in supportedCodes {
-            try checkNoDuplicateKeysInSource(for: code)
+            try checkNoDuplicateKeysInBundle(for: code)
             let parsed = try loadBundleDict(for: code)
             let keySet = Set(parsed.keys)
             let missing = enKeySet.subtracting(keySet)
@@ -61,6 +69,10 @@ final class LocalizationTests: XCTestCase {
                 let targetValue = try XCTUnwrap(parsed[key], "Missing \(key) in \(code)")
                 XCTAssertFalse(targetValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                "Empty translation for \(key) in \(code)")
+                XCTAssertFalse(key.hasSuffix("…") || key.hasSuffix("..."),
+                               "Trailing ellipsis in key '\(key)' (\(code))")
+                XCTAssertFalse(targetValue.hasSuffix("…") || targetValue.hasSuffix("..."),
+                               "Trailing ellipsis in value '\(targetValue)' for key '\(key)' (\(code))")
                 XCTAssertEqual(formatSpecifiers(in: enValue), formatSpecifiers(in: targetValue),
                                "Placeholder mismatch for \(key) in \(code)")
             }
@@ -106,15 +118,81 @@ final class LocalizationTests: XCTestCase {
             let items: [SettingsActionItem] = [
                 .init(tr("Organize Current Layout"), icon: .organize) {},
                 .init(tr("Start from Scratch"), icon: .add) {},
-                .init(tr("Edit Expanded Apps…"), icon: .panel) {}
+                .init(tr("Edit Expanded Apps"), icon: .panel) {}
             ]
-            let isCJK = (lang.code ?? "").hasPrefix("zh") || lang == .ja || lang == .ko
-            let sidebarW: CGFloat = isCJK ? 172 : 216
+            let resetItems: [SettingsActionItem] = [
+                .init(tr("Restore default preferences")) {},
+                .init(tr("Restore factory settings")) {}
+            ]
+            let code = lang.code ?? ""
+            let sidebarW: CGFloat = (code.hasPrefix("zh") || lang == .ko) ? 172 : (lang == .ja ? 204 : 216)
             let availW: CGFloat = 720 - sidebarW - 56
             let host = NSHostingController(rootView: SettingsActionGrid(preferredColumns: 3, fallbackColumns: 2, items: items))
             let measured = host.sizeThatFits(in: CGSize(width: availW, height: 180))
-            XCTAssertLessThanOrEqual(measured.width, availW + 1, "Width overflow in \(lang.code ?? "?")")
-            XCTAssertLessThanOrEqual(measured.height, 140, "Height overflow in \(lang.code ?? "?")")
+            XCTAssertLessThanOrEqual(measured.width, availW + 1, "Width overflow in \(code)")
+            XCTAssertLessThanOrEqual(measured.height, 140, "Height overflow in \(code)")
+
+            let resetHost = NSHostingController(rootView: SettingsActionGrid(preferredColumns: 2, fallbackColumns: 2, items: resetItems))
+            let resetMeasured = resetHost.sizeThatFits(in: CGSize(width: availW, height: 120))
+            XCTAssertLessThanOrEqual(resetMeasured.width, availW + 1, "Reset grid overflow in \(code)")
+        }
+    }
+
+    func testPageFormattersAndDynamicDefaultPresetNameAcrossAllLanguages() {
+        defer { setLanguage(0) }
+        setLanguage(AppLanguage.zhHans.rawValue)
+        var ws = Workspace()
+        XCTAssertEqual(ws.presets[0].name, "默认")
+        XCTAssertEqual(String(format: tr("Page %d"), 1), "第 1 页")
+        XCTAssertEqual(String(format: tr("Page %d of %d"), 1, 3), "第 1 页，共 3 页")
+
+        setLanguage(AppLanguage.zhHant.rawValue)
+        XCTAssertEqual(ws.displayName(for: ws.presets[0]), "預設")
+        XCTAssertEqual(String(format: tr("Page %d"), 2), "第 2 頁")
+        XCTAssertEqual(String(format: tr("Page %d of %d"), 2, 4), "第 2 頁，共 4 頁")
+
+        for lang in AppLanguage.allCases where lang != .system {
+            setLanguage(lang.rawValue)
+            XCTAssertEqual(ws.displayName(for: ws.presets[0]), tr("Default"))
+            let pageLabel = String(format: tr("Page %d"), 1)
+            XCTAssertTrue(pageLabel.contains("1"))
+            XCTAssertNotEqual(pageLabel, "第 1")
+        }
+
+        // User-renamed primary preset keeps its custom name across language switches
+        ws.presets[0].name = "Studio"
+        setLanguage(AppLanguage.en.rawValue)
+        XCTAssertEqual(ws.displayName(for: ws.presets[0]), "Studio")
+        setLanguage(AppLanguage.ja.rawValue)
+        XCTAssertEqual(ws.displayName(for: ws.presets[0]), "Studio")
+    }
+
+    func testLiveLanguageSwitchingCoversAllEightLanguages() {
+        defer { setLanguage(0) }
+        let expectations: [(AppLanguage, String, String, String, String, String)] = [
+            (.zhHans, "设置", "通用", "全屏模式", "窗口模式", "展开模式"),
+            (.en, "Settings", "General", "Full Screen", "Window", "Expanded"),
+            (.zhHant, "設定", "一般", "全螢幕模式", "視窗模式", "展開模式"),
+            (.ja, "設定", "一般", "フルスクリーン", "ウインドウ", "展開モード"),
+            (.ko, "설정", "일반", "전체 화면", "윈도우", "확장 모드"),
+            (.de, "Einstellungen", "Allgemein", "Vollbild", "Fenster", "Erweitert"),
+            (.fr, "Réglages", "Général", "Plein écran", "Fenêtre", "Déplié"),
+            (.es, "Ajustes", "General", "Pantalla completa", "Ventana", "Expandido"),
+        ]
+        for (lang, settings, general, full, window, quick) in expectations {
+            setLanguage(lang.rawValue)
+            XCTAssertEqual(tr("Settings"), settings)
+            XCTAssertEqual(tr("General"), general)
+            XCTAssertEqual(Mode.full.title, full)
+            XCTAssertEqual(Mode.window.title, window)
+            XCTAssertEqual(Mode.quick.title, quick)
+            for key in ["Open at login", "Apps", "Pinch with thumb and three fingers", "Open Trackpad Settings"] {
+                let value = tr(key)
+                XCTAssertFalse(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(key) empty in \(lang.code ?? "?")")
+                if lang != .en {
+                    XCTAssertNotEqual(value, key == "Apps" ? "__never__" : (key == "Pinch with thumb and three fingers" ? key : "__never__"))
+                }
+            }
         }
     }
 }

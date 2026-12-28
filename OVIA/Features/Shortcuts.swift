@@ -117,6 +117,7 @@ struct ShortcutSettings: View {
     @Binding var shortcuts: [String: Shortcut]
     let targets: [(String, String)]
     @ObservedObject var registrar: ShortcutRegistrar
+    var buttonWidth: CGFloat? = nil
 
     @State private var editing: String?
     @State private var draft = Shortcut()
@@ -138,7 +139,7 @@ struct ShortcutSettings: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    SettingsAction(shortcuts[id]?.label ?? tr("Set shortcut…"), fullWidth: false) {
+                    SettingsAction(shortcuts[id]?.label ?? tr("Set shortcut"), fullWidth: buttonWidth != nil, fixedWidth: buttonWidth) {
                         draft = shortcuts[id] ?? Shortcut()
                         rejected = false
                         editing = id
@@ -168,14 +169,14 @@ struct ShortcutSettings: View {
             }
             HStack {
                 Spacer()
-                Button { editing = nil } label: { Text(tr("Cancel")).frame(width: 72) }
+                Button { editing = nil } label: { Text(tr("Cancel")).frame(minWidth: 72) }
                     .keyboardShortcut(.cancelAction)
                 Button {
                     guard !shortcuts.contains(where: { $0.key != id && $0.value == draft }),
                           registrar.assign(draft, to: id) else { rejected = true; return }
                     shortcuts[id] = draft
                     editing = nil
-                } label: { Text(tr("Save")).frame(width: 72) }
+                } label: { Text(tr("Save")).frame(minWidth: 72) }
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -218,7 +219,7 @@ struct LoginSwitch: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(tr("Approve in Login Items…")) {
+                Button(tr("Approve in Login Items")) {
                     SMAppService.openSystemSettingsLoginItems()
                 }
                 .buttonStyle(.bordered)
@@ -231,7 +232,7 @@ struct LoginSwitch: View {
                     : "Move OVIA to Applications and reopen it there to enable Open at login."))
                     .font(.callout)
                     .foregroundStyle(.red)
-                Button(tr("Open Login Items…")) {
+                Button(tr("Open Login Items")) {
                     SMAppService.openSystemSettingsLoginItems()
                 }
                 .buttonStyle(.bordered)

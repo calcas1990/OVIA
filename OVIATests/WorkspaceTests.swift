@@ -20,69 +20,62 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(state.valid())
     }
 
-    func test170AppsAutoTailPagesPreserveManualGapsAndFolders() {
+    func testOrganizePreservesAllFinishedPagesAndFinishStripsBlankPagesWithoutForcingTailApps() {
         var state = Workspace()
         let allApps = (0..<170).map { _ in UUID() }
 
-        // Start from scratch
+        // Start from scratch, curate 24 on Page 0, leave Page 1 blank, place 12 on Page 2, and leave trailing blank Page 3
         state.begin(quick: false, empty: true)
-        // Manually place 24 on page 1
-        state.editing.move(Array(allApps[0..<24]), to: .end(0))
-        // Manually place 12 on page 2 (leaving 12 empty slots conceptually, plus explicit gap test)
-        state.editing.move(Array(allApps[24..<36]), to: .end(1))
-        // Group two apps on page 1? Wait: if we keep 24 slots, total 36 apps.
-        state.finish(allAvailableIDs: allApps, pageCapacity: 24)
+        state.editing.move(Array(allApps[0..<24]), to: .end(0), preserveEmptyPages: true)
+        state.editing.appendPage()
+        state.editing.move(Array(allApps[24..<36]), to: .end(2), preserveEmptyPages: true)
+        state.editing.appendPage()
+        XCTAssertEqual(state.editing.pages.map(\.count), [24, 0, 12, 0])
 
-        // Expect 8 pages: 24, 12, 24, 24, 24, 24, 24, 14 = 170 total apps, zero duplicates, zero losses.
-        XCTAssertEqual(state.active.pages.map(\.count), [24, 12, 24, 24, 24, 24, 24, 14])
-        XCTAssertEqual(state.active.pageOrigins, [.manual, .manual, .automatic, .automatic, .automatic, .automatic, .automatic, .automatic])
-        XCTAssertEqual(Set(state.active.appIDs), Set(allApps))
-        XCTAssertEqual(state.active.appIDs.count, 170)
+        // Finish Organize: strips ALL blank pages (Page 1 & Page 3) and does NOT force-append unorganized apps!
+        state.finish()
+        XCTAssertEqual(state.active.pages.map(\.count), [24, 12])
+        XCTAssertEqual(state.active.pageOrigins, [.manual, .manual])
+        XCTAssertEqual(state.active.appIDs.count, 36)
         XCTAssertTrue(state.valid())
 
-        // Re-entering Organize Mode pulls the 134 automatic apps back into Unorganized,
-        // while keeping the 36 manual apps intact.
+        // Re-entering Organize Current Layout (`empty: false`) preserves 100% of finished pages in-place!
         state.begin(quick: false, empty: false)
-        XCTAssertEqual(state.editing.pages.count, 2)
+        XCTAssertEqual(state.editing.pages.map(\.count), [24, 12])
         XCTAssertEqual(state.editing.appIDs.count, 36)
-        XCTAssertEqual(state.editing.pageOrigins, [.manual, .manual])
-
-        // Finish again -> identical 8 pages, zero duplication, zero page bloat.
-        state.finish(allAvailableIDs: allApps, pageCapacity: 24)
-        XCTAssertEqual(state.active.pages.map(\.count), [24, 12, 24, 24, 24, 24, 24, 14])
-        XCTAssertEqual(state.active.appIDs.count, 170)
+        state.finish()
+        XCTAssertEqual(state.active.pages.map(\.count), [24, 12])
     }
 
-    func testEmptyManualDraftCreatesCleanAutoPagesAndQuickNeverAutoFills() {
+    func testEmptyManualDraftSavesCleanSingleBlankPageAndQuickNeverAutoFills() {
         var state = Workspace()
         let allApps = (0..<50).map { _ in UUID() }
 
-        // User drags zero apps into launcher and hits Done -> clean automatic pages (no empty page 1).
+        // User curates zero apps and hits Done -> clean single empty page `[[]]`, zero forced tail pages.
         state.begin(quick: false, empty: true)
-        state.finish(allAvailableIDs: allApps, pageCapacity: 24)
-        XCTAssertEqual(state.active.pages.map(\.count), [24, 24, 2])
-        XCTAssertEqual(state.active.pageOrigins, [.automatic, .automatic, .automatic])
+        state.finish()
+        XCTAssertEqual(state.active.pages, [[]])
+        XCTAssertEqual(state.active.pageOrigins, [.manual])
+        XCTAssertTrue(state.valid())
 
         // Quick panel NEVER auto-fills remaining apps.
         state.begin(quick: true, empty: true)
         state.editing.move([allApps[0], allApps[1]], to: .end(0))
-        state.finish(allAvailableIDs: allApps, pageCapacity: 24)
+        state.finish()
         XCTAssertEqual(state.panel.appIDs, [allApps[0], allApps[1]])
     }
 
-    func testManualFolderCountsAsOneSlotAndChildrenExcludedFromUnorganized() {
+    func testManualFolderCountsAsOneSlotAndUnplacedAppsRemainInUnorganizedPool() {
         var state = Workspace()
         let apps = (0..<30).map { _ in UUID() }
         state.begin(quick: false, empty: true)
         state.editing.move([apps[0], apps[1], apps[2]], to: .end(0))
         state.editing.move([apps[1], apps[2]], to: .group(apps[0], "Tools"))
-        state.finish(allAvailableIDs: apps, pageCapacity: 24)
-        XCTAssertEqual(state.active.pages[0].count, 1) // 1 folder slot on manual page
+        state.finish()
+        XCTAssertEqual(state.active.pages.count, 1)
+        XCTAssertEqual(state.active.pages[0].count, 1) // 1 folder slot on curated page
         XCTAssertEqual(state.active.pages[0][0].children.count, 3)
-        XCTAssertEqual(state.active.pages[1].count, 24)
-        XCTAssertEqual(state.active.pages[2].count, 3)
-        XCTAssertEqual(Set(state.active.appIDs), Set(apps))
-        XCTAssertEqual(state.active.appIDs.count, 30)
+        XCTAssertEqual(state.active.appIDs, [apps[0], apps[1], apps[2]])
     }
 
     func testLegacyPreferencesAndLayoutMigration() throws {
@@ -126,17 +119,32 @@ final class WorkspaceTests: XCTestCase {
         let actionItems = statusMenu.items.filter { !$0.isSeparatorItem }
         XCTAssertEqual(actionItems.count, 4)
         for item in actionItems {
+            XCTAssertFalse(item.title.hasSuffix("…") || item.title.hasSuffix("..."))
             let image = try XCTUnwrap(item.image)
             XCTAssertTrue(image.isTemplate)
             XCTAssertEqual(image.size.width, 15)
             XCTAssertEqual(image.size.height, 15)
+            XCTAssertFalse(image.representations.isEmpty)
         }
         try? FileManager.default.removeItem(at: root)
     }
 
-    func testMenuTemplateIcons() {
-        XCTAssertTrue(OVIAIcon.templateImage(.grid, size: 16).isTemplate)
-        XCTAssertTrue(OVIAIcon.templateImage(.quit, size: 15).isTemplate)
+    func testMenuTemplateIconsRenderConcretePixels() throws {
+        for (glyph, size) in [(OVIAIcon.Glyph.brandMark, CGFloat(17)), (.brandMark, 15), (.organize, 15), (.settings, 15), (.quit, 15)] {
+            let img = OVIAIcon.templateImage(glyph, size: size)
+            XCTAssertTrue(img.isTemplate)
+            XCTAssertEqual(img.representations.count, 2, "Expected @2x and @3x concrete bitmap reps")
+            let bitmap = try XCTUnwrap(img.representations.compactMap { $0 as? NSBitmapImageRep }.first)
+            var opaquePixels = 0
+            for y in 0..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    if let c = bitmap.colorAt(x: x, y: y), c.alphaComponent > 0.2 {
+                        opaquePixels += 1
+                    }
+                }
+            }
+            XCTAssertGreaterThan(opaquePixels, 20, "Icon \(glyph) rendered empty bitmap")
+        }
     }
 
     func testPanelIsolation() {

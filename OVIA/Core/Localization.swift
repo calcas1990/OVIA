@@ -86,6 +86,15 @@ func currentLanguageCode() -> String {
     activeLanguageCode
 }
 
+private let builtInDefaultPresetNames: Set<String> = [
+    "Default", "默认", "預設", "デフォルト", "기본값", "Standard", "Défaut", "Predeterm."
+]
+
+func isBuiltInDefaultPresetName(_ name: String) -> Bool {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty || builtInDefaultPresetNames.contains(trimmed)
+}
+
 func setLanguage(_ choice: Int) {
     let selected = AppLanguage(rawValue: choice) ?? .system
     let code = selected.code ?? AppLanguage.resolveSystemLanguageCode()

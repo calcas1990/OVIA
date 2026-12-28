@@ -6,6 +6,7 @@ import AppKit
 /// so no NSSearchField bezel/cell subclassing is needed.
 struct SearchBox: NSViewRepresentable {
     @ObservedObject var s: Session
+    var fontSize: CGFloat = 15
     func makeCoordinator() -> Delegate { Delegate(s) }
     func makeNSView(context: Context) -> NSTextField {
         let field = SearchTextField()
@@ -22,7 +23,8 @@ struct SearchBox: NSViewRepresentable {
         field.isAutomaticTextCompletionEnabled = false
         field.contentType = nil
         field.delegate = context.coordinator
-        field.font = .systemFont(ofSize: 15)
+        field.font = .systemFont(ofSize: fontSize)
+        field.identifier = NSUserInterfaceItemIdentifier("OVIASearchField")
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         s.host?.searchField = field
         return field
@@ -38,6 +40,7 @@ struct SearchBox: NSViewRepresentable {
     }
     func updateNSView(_ field: NSTextField, context: Context) {
         field.placeholderString = tr("Search")
+        if field.font?.pointSize != fontSize { field.font = .systemFont(ofSize: fontSize) }
         guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
         if field.stringValue != s.query { field.stringValue = s.query }
     }

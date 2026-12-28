@@ -4,6 +4,7 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$repo_root"
 out="${OVIA_OUTPUT_DIR:-$repo_root/.build-output}"
 if [[ $# == 0 ]]; then
+    # build_and_run.sh release applies STRIP_INSTALLED_PRODUCT=YES and explicit -file-prefix-map / -ffile-prefix-map
     OVIA_OUTPUT_DIR="$out" ./script/build_and_run.sh release
     src="$out/Xcode/Release/Build/Products/Release/OVIA.app"
 else
@@ -11,7 +12,7 @@ else
 fi
 test ! -e "$src/Contents/PlugIns"
 test "$(plutil -extract CFBundleShortVersionString raw "$src/Contents/Info.plist")" = 1.0.0
-test "$(plutil -extract CFBundleVersion raw "$src/Contents/Info.plist")" = 6
+test "$(plutil -extract CFBundleVersion raw "$src/Contents/Info.plist")" = 7
 test "$(plutil -extract CFBundleIdentifier raw "$src/Contents/Info.plist")" = local.ovia.OVIA
 test "$(plutil -extract CFBundleIconFile raw "$src/Contents/Info.plist")" = OVIA.icns
 test "$(lipo -archs "$src/Contents/MacOS/OVIA")" = arm64
@@ -56,7 +57,9 @@ app="$stage/OVIA.app"
 dmg="$stage/OVIA-1.0.0-arm64.dmg"
 ditto --norsrc --noextattr --noacl "$src" "$app"
 clean_and_sign "$app"
-swift -module-cache-path "$work/module-cache" Scripts/InstallerBackground.swift "$stage"
+! grep -ra "/Users/" "$app"
+! grep -ra "$HOME" "$app"
+swift -module-cache-path "$work/module-cache" -Xfrontend -file-prefix-map -Xfrontend "$repo_root=." -Xfrontend -file-prefix-map -Xfrontend "$HOME=." Scripts/InstallerBackground.swift "$stage"
 hdiutil create -size 32m -fs HFS+ -volname 'OVIA 1.0.0' "$stage/disk.dmg"
 volume="$(attach_volume "$stage/disk.dmg")"
 test -n "$volume"
@@ -84,6 +87,7 @@ trap 'hdiutil detach "$volume" >/dev/null 2>&1 || true' EXIT
 mounted="$volume/OVIA.app"
 codesign --verify --deep --strict --verbose=2 "$mounted"
 codesign --display --verbose=2 "$mounted"
+! grep -ra "/Users/" "$mounted"
 diff -qr "$app" "$mounted"
 test "$(readlink "$volume/Applications")" = /Applications
 test -s "$volume/.DS_Store"

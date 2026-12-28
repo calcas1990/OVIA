@@ -3,13 +3,34 @@ import XCTest
 
 final class InteractionRegressionTests: XCTestCase {
     func testOneTurnPerEdgeVisit() {
+        // Upgraded contract: two-stage continuous multi-page turning while holding in an edge hotzone.
         var hover = GridHover()
-        XCTAssertFalse(hover.dwell(.edge(-1), now: 0))
-        XCTAssertTrue(hover.dwell(.edge(-1), now: 0.5))
-        XCTAssertFalse(hover.dwell(.edge(-1), now: 1.5))
+        // 1. No premature turn before initial delay (~0.46s)
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: true, now: 0.00))
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: true, now: 0.25))
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: true, now: 0.45))
+        // 2. First page turn fires at initial delay
+        XCTAssertTrue(hover.dwell(.edge(1), canTurnEdge: true, now: 0.46))
+        // 3. Holding inside the same edge hotzone continues turning every ~0.70s (page 2 -> 3 -> 4)
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: true, now: 0.90))
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: true, now: 1.15))
+        XCTAssertTrue(hover.dwell(.edge(1), canTurnEdge: true, now: 1.16))
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: true, now: 1.85))
+        XCTAssertTrue(hover.dwell(.edge(1), canTurnEdge: true, now: 1.86))
+        XCTAssertTrue(hover.dwell(.edge(1), canTurnEdge: true, now: 2.56))
+        // 4. Automatically stops at first/last/trailing-blank page boundary
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: false, now: 3.30))
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: false, now: 4.10))
+        // 5. Leaving the edge hotzone immediately resets the continuous timer
+        XCTAssertFalse(hover.dwell(.before(2), canTurnEdge: true, now: 4.20))
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: true, now: 4.30))
+        XCTAssertFalse(hover.dwell(.edge(1), canTurnEdge: true, now: 4.74))
+        XCTAssertTrue(hover.dwell(.edge(1), canTurnEdge: true, now: 4.76))
+        // 6. Explicit reset (drop / cancel / wheel turn) restarts from initial delay
         hover.reset()
-        XCTAssertFalse(hover.dwell(.edge(-1), now: 2))
-        XCTAssertTrue(hover.dwell(.edge(-1), now: 2.5))
+        XCTAssertFalse(hover.dwell(.edge(-1), canTurnEdge: true, now: 5.00))
+        XCTAssertFalse(hover.dwell(.edge(-1), canTurnEdge: true, now: 5.44))
+        XCTAssertTrue(hover.dwell(.edge(-1), canTurnEdge: true, now: 5.46))
     }
 
     func testSmallWheelTicksAccumulateAndIdleBurstsExpire() {
