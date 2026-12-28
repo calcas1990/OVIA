@@ -1,7 +1,8 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
-    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="160">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.svg">
+    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="160" height="61">
   </picture>
 </p>
 
@@ -167,7 +168,8 @@ OVIA 严禁改写任何系统偏好或重启 Dock；设置窗口非激活时预�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
-    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="88">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.svg">
+    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="88" height="34">
   </picture>
 </p>
 <p align="center"><sub>OVIA &nbsp; / &nbsp; APPLICATION LAUNCHER FOR MAC</sub></p>
