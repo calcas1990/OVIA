@@ -1,0 +1,38 @@
+# macOS & Finder
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/
+build/
+.build/
+.build-output/
+*.xcresult/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Artifacts & Packaging
+*.app/
+*.dmg
+*.pkg
+
+# Signing & Secrets
+*.p12
+*.cer
+*.mobileprovision
+.env*
+
+# Diagnostics & Logs
+*.trace/
+*.log
