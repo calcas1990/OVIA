@@ -55,6 +55,10 @@ final class LocalizationTests: XCTestCase {
         XCTAssertTrue(enKeySet.contains("Clear History"))
         XCTAssertTrue(enKeySet.contains("Put All Back"))
         XCTAssertTrue(enKeySet.contains("Put all unorganized apps back"))
+        XCTAssertTrue(enKeySet.contains("Refresh Apps"))
+        XCTAssertTrue(enKeySet.contains("App list refreshed"))
+        XCTAssertTrue(enKeySet.contains("Custom Apps"))
+        XCTAssertTrue(enKeySet.contains("Remove from Custom Apps"))
         XCTAssertFalse(enKeySet.contains("Five-finger pinch to open / spread to dismiss"))
 
         for code in supportedCodes {
@@ -135,6 +139,15 @@ final class LocalizationTests: XCTestCase {
             let resetHost = NSHostingController(rootView: SettingsActionGrid(preferredColumns: 2, fallbackColumns: 2, items: resetItems))
             let resetMeasured = resetHost.sizeThatFits(in: CGSize(width: availW, height: 120))
             XCTAssertLessThanOrEqual(resetMeasured.width, availW + 1, "Reset grid overflow in \(code)")
+
+            let customAppItems: [SettingsActionItem] = [
+                .init(tr("Add Applications"), icon: .add) {},
+                .init(tr("Refresh Apps"), icon: .refresh) {}
+            ]
+            let customHost = NSHostingController(rootView: SettingsActionGrid(preferredColumns: 2, fallbackColumns: 2, items: customAppItems))
+            let customMeasured = customHost.sizeThatFits(in: CGSize(width: availW, height: 120))
+            XCTAssertLessThanOrEqual(customMeasured.width, availW + 1, "Custom Apps grid overflow in \(code)")
+            XCTAssertLessThanOrEqual(customMeasured.height, 90, "Custom Apps grid height overflow in \(code)")
         }
     }
 

@@ -65,5 +65,11 @@ extension LauncherView {
         Button(tr("Remove from Layout")) {
             s.change { $0.remove(ids) }
         }.disabled(s.layout.locked || apps.isDisjoint(with:selected))
+        if !tile.isFolder, let record = index.records[tile.id], s.isCustomApp(record) {
+            Divider()
+            Button(tr("Remove from Custom Apps"), icon: .delete) {
+                s.removeCustomApp(id: record.id)
+            }
+        }
     }
 }

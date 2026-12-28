@@ -25,6 +25,8 @@ final class Session: ObservableObject {
     @Published var autoRenameFolderID: UUID?
     @Published var issue: String?
     @Published var history: [URL] = []
+    @Published var didJustRefreshApps = false
+    @Published var showRefreshHUD = false
     let index: ApplicationIndex
     let directory: URL
     let store: LayoutStore<Workspace>
@@ -32,6 +34,7 @@ final class Session: ObservableObject {
     var tokens = Set<AnyCancellable>()
     var previous: [Layout] = [], future: [Layout] = []
     var pending: DispatchWorkItem?
+    private var refreshFeedbackTask: Task<Void, Never>?
     var loadFailed = false
     var savingError = false
     var pageBeforeSearch = 0
@@ -78,7 +81,7 @@ final class Session: ObservableObject {
         }.store(in:&tokens)
         index.$errorMessage.compactMap { $0 }.sink { [weak self] in self?.issue = $0 }.store(in:&tokens)
         $state.dropFirst().removeDuplicates().sink { [weak self] value in self?.schedule(value) }.store(in:&tokens)
-        index.start(roots:prefs.roots)
+        index.start(roots:prefs.roots, customApps:prefs.customApps)
     }
 
     func reconcile() {
@@ -326,11 +329,226 @@ final class Session: ObservableObject {
         let keepEmpty = editing && !quick
         change { $0.remove(ids, preserveEmptyPages: keepEmpty) }
     }
+
+    var customAppPathsSet: Set<String> {
+        Set(prefs.customApps.flatMap { [
+            $0.standardizedFileURL.path.lowercased(),
+            AppDiscovery.canonicalFileURL($0).path.lowercased()
+        ] })
+    }
+
+    func isCustomApp(_ record: AppRecord) -> Bool {
+        record.manual || customAppPathsSet.contains(record.path.lowercased())
+    }
+
+    private func isCoveredByDefaultOrFolderRoot(_ path: String) -> Bool {
+        let roots = (AppDiscovery.defaults + prefs.roots).map(\.path)
+        return roots.contains { AppDiscovery.includes($0, path) }
+    }
+
+    private static func isMountedVolumeMissing(for path: String) -> Bool {
+        let prefix = "/Volumes/"
+        guard path.hasPrefix(prefix) else { return false }
+        let rest = path.dropFirst(prefix.count)
+        guard let slash = rest.firstIndex(of: "/") else { return false }
+        let volumeRoot = prefix + String(rest[..<slash])
+        return !FileManager.default.fileExists(atPath: volumeRoot)
+    }
+
+    /// Prunes genuinely uninstalled entries (whose volume is mounted yet the `.app` no longer exists)
+    /// from unlocked layouts while preserving all existing pages, folders, order, and offline external drives.
+    func pruneUninstalledEntries() {
+        guard !loadFailed, index.ready else { return }
+        let staleIDs = Set(index.records.values.compactMap { rec -> UUID? in
+            guard !rec.available else { return nil }
+            if Self.isMountedVolumeMissing(for: rec.path) { return nil }
+            if FileManager.default.fileExists(atPath: rec.path) { return nil }
+            return rec.id
+        })
+        guard !staleIDs.isEmpty else { return }
+        let staleList = Array(staleIDs)
+        var updated = state
+        for i in updated.presets.indices where !updated.presets[i].locked {
+            updated.presets[i].remove(staleList, preserveEmptyPages: false)
+            updated.presets[i].hidden.subtract(staleIDs)
+            updated.presets[i].defaultPage = min(updated.presets[i].defaultPage, max(0, updated.presets[i].pages.count - 1))
+        }
+        if !updated.global.locked {
+            updated.global.remove(staleList, preserveEmptyPages: false)
+        }
+        for key in Array(updated.panels.keys) {
+            if var panelLayout = updated.panels[key], !panelLayout.locked {
+                panelLayout.remove(staleList, preserveEmptyPages: false)
+                updated.panels[key] = panelLayout
+            }
+        }
+        if var draft = updated.draft, !draft.layout.locked {
+            draft.layout.remove(staleList, preserveEmptyPages: !draft.quick)
+            draft.layout.hidden.subtract(staleIDs)
+            updated.draft = draft
+        }
+        if updated != state {
+            state = updated
+            if !quick {
+                let slices = GridSlice.split(layout.pages, capacity: max(1, capacity))
+                if page >= slices.count { page = max(0, slices.count - 1) }
+            }
+        }
+    }
+
+    /// Manually rescans all system directories, user app folders, and custom app paths,
+    /// syncing newly installed apps, pruning uninstalled stale entries, and emitting lightweight feedback.
+    func refreshApps(showHUD: Bool = false, completion: (() -> Void)? = nil) {
+        index.clearCache()
+        index.updateCustomApps(prefs.customApps)
+        index.rescan { [weak self] in
+            guard let self else {
+                completion?()
+                return
+            }
+            self.pruneUninstalledEntries()
+            self.reconcile()
+            self.triggerRefreshFeedback(showHUD: showHUD)
+            completion?()
+        }
+    }
+
+    private func triggerRefreshFeedback(showHUD: Bool) {
+        didJustRefreshApps = true
+        if showHUD { showRefreshHUD = true }
+        refreshFeedbackTask?.cancel()
+        refreshFeedbackTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(2000))
+            guard !Task.isCancelled, let self else { return }
+            self.didJustRefreshApps = false
+            self.showRefreshHUD = false
+        }
+    }
+
+    /// Persists user-selected `.app` bundles into `state.json` (`preferences.customApps`) and adds them
+    /// immediately to the ApplicationIndex, Library, and (outside Organize Mode) the active launcher layout.
+    func addCustomApps(_ urls: [URL], to placement: Placement? = nil, completion: (([UUID]) -> Void)? = nil) {
+        guard !urls.isEmpty else {
+            completion?([])
+            return
+        }
+        let targetLayoutID = layout.id
+        let wasEditing = editing
+        let wasQuick = quick
+        index.add(urls: urls) { [weak self] ids in
+            guard let self else {
+                completion?([])
+                return
+            }
+            guard !ids.isEmpty else {
+                completion?([])
+                return
+            }
+            var existingKeys = Set(self.state.preferences.customApps.map { $0.standardizedFileURL.path.lowercased() })
+            for id in ids {
+                if let rec = self.index.records[id] {
+                    let key = rec.path.lowercased()
+                    if existingKeys.insert(key).inserted {
+                        self.state.preferences.customApps.append(URL(fileURLWithPath: rec.path, isDirectory: true))
+                    }
+                }
+            }
+            self.index.updateCustomApps(self.state.preferences.customApps)
+            self.state.known.formUnion(ids)
+
+            if self.layout.id == targetLayoutID && self.editing == wasEditing && self.quick == wasQuick {
+                if let placement {
+                    self.move(ids, to: placement)
+                } else if !self.editing && !self.state.active.locked {
+                    let placed = Set(self.state.active.appIDs)
+                    let fresh = ids.filter { !placed.contains($0) && !self.state.active.hidden.contains($0) }
+                    if !fresh.isEmpty {
+                        let tailPage = max(0, self.state.active.pages.count - 1)
+                        self.state.active.move(fresh, to: .end(tailPage), allowGaps: self.prefs.gaps)
+                    }
+                }
+            }
+            self.saveNow()
+            completion?(ids)
+        }
+    }
+
+    /// Removes a custom-added app from OVIA's custom list without touching the `.app` file on disk.
+    func removeCustomApp(url: URL, completion: (() -> Void)? = nil) {
+        let resolvedPath = AppDiscovery.resolveBundleURL(url)?.path ?? AppDiscovery.canonicalFileURL(url).path
+        let targets = Set([
+            url.standardizedFileURL.path.lowercased(),
+            AppDiscovery.canonicalFileURL(url).path.lowercased(),
+            resolvedPath.lowercased()
+        ])
+        let matchingRecords = index.records.values.filter { targets.contains($0.path.lowercased()) }
+        state.preferences.customApps.removeAll { u in
+            let p = u.standardizedFileURL.path.lowercased()
+            let cp = AppDiscovery.canonicalFileURL(u).path.lowercased()
+            let rp = AppDiscovery.resolveBundleURL(u)?.path.lowercased() ?? cp
+            return targets.contains(p) || targets.contains(cp) || targets.contains(rp)
+        }
+        let externalRemovableIDs = matchingRecords
+            .filter { !isCoveredByDefaultOrFolderRoot($0.path) || !FileManager.default.fileExists(atPath: $0.path) }
+            .map(\.id)
+        if !externalRemovableIDs.isEmpty {
+            let removeSet = Set(externalRemovableIDs)
+            for i in state.presets.indices where !state.presets[i].locked {
+                state.presets[i].remove(externalRemovableIDs, preserveEmptyPages: false)
+                state.presets[i].hidden.subtract(removeSet)
+            }
+            if !state.global.locked {
+                state.global.remove(externalRemovableIDs, preserveEmptyPages: false)
+            }
+            for key in Array(state.panels.keys) {
+                if var pLayout = state.panels[key], !pLayout.locked {
+                    pLayout.remove(externalRemovableIDs, preserveEmptyPages: false)
+                    state.panels[key] = pLayout
+                }
+            }
+            if var draft = state.draft, !draft.layout.locked {
+                draft.layout.remove(externalRemovableIDs, preserveEmptyPages: !draft.quick)
+                draft.layout.hidden.subtract(removeSet)
+                for id in externalRemovableIDs { draft.aliases[id] = nil }
+                state.draft = draft
+            }
+            for id in externalRemovableIDs { state.aliases[id] = nil }
+            state.known.subtract(removeSet)
+        }
+        saveNow()
+        index.removeCustom(urls: [url, URL(fileURLWithPath: resolvedPath, isDirectory: true)]) {
+            completion?()
+        }
+    }
+
+    func removeCustomApp(id: UUID, completion: (() -> Void)? = nil) {
+        guard let record = index.records[id] else {
+            completion?()
+            return
+        }
+        removeCustomApp(url: URL(fileURLWithPath: record.path, isDirectory: true), completion: completion)
+    }
+
     func addFiles(_ urls:[URL], to placement:Placement? = nil) {
         let target = layout.id, draft = editing, panel = quick
         index.add(urls:urls) { [weak self] ids in
-            guard let self, self.layout.id == target, draft == self.editing, panel == self.quick else { return }
+            guard let self else { return }
+            var existingKeys = Set(self.state.preferences.customApps.map { $0.standardizedFileURL.path.lowercased() })
+            for id in ids {
+                if let rec = self.index.records[id], !self.isCoveredByDefaultOrFolderRoot(rec.path) {
+                    let key = rec.path.lowercased()
+                    if existingKeys.insert(key).inserted {
+                        self.state.preferences.customApps.append(URL(fileURLWithPath: rec.path, isDirectory: true))
+                    }
+                }
+            }
+            self.index.updateCustomApps(self.state.preferences.customApps)
+            guard self.layout.id == target, draft == self.editing, panel == self.quick else {
+                self.saveNow()
+                return
+            }
             if let placement { self.move(ids,to:placement) } else { self.add(ids) }
+            self.saveNow()
         }
     }
     func title(_ id:UUID) -> String {

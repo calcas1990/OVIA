@@ -244,3 +244,7 @@
 "No conflicting macOS trackpad gestures detected." = "Keine Konflikte mit macOS-Trackpad-Gesten erkannt.";
 "Page %d" = "Seite %d";
 "Page %d of %d" = "Seite %d von %d";
+"Refresh Apps" = "App-Liste aktualisieren";
+"App list refreshed" = "App-Liste aktualisiert";
+"Custom Apps" = "Eigene Apps";
+"Remove from Custom Apps" = "Aus eigener Liste entfernen";

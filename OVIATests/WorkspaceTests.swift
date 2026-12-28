@@ -99,17 +99,19 @@ final class WorkspaceTests: XCTestCase {
     }
 
     @MainActor
-    func testDockMenuContainsExactlyTwoCustomItems() throws {
+    func testDockMenuContainsOrganizeRefreshAndSettings() throws {
         let root = TestPaths.unique("MenuTest")
         let host = Controller()
         let session = Session(directory: root)
         host.s = session
         session.host = host
         let menu = host.dockMenu()
-        XCTAssertEqual(menu.items.count, 2)
+        XCTAssertEqual(menu.items.count, 3)
         XCTAssertEqual(menu.items[0].representedObject as? String, "organize")
-        XCTAssertEqual(menu.items[1].representedObject as? String, "settings")
+        XCTAssertEqual(menu.items[1].representedObject as? String, "refreshApps")
+        XCTAssertEqual(menu.items[2].representedObject as? String, "settings")
         for item in menu.items {
+            XCTAssertFalse(item.title.hasSuffix("…") || item.title.hasSuffix("..."))
             let image = try XCTUnwrap(item.image)
             XCTAssertTrue(image.isTemplate)
             XCTAssertEqual(image.size.width, 15)
@@ -117,7 +119,9 @@ final class WorkspaceTests: XCTestCase {
         }
         let statusMenu = host.statusMenu()
         let actionItems = statusMenu.items.filter { !$0.isSeparatorItem }
-        XCTAssertEqual(actionItems.count, 4)
+        XCTAssertEqual(actionItems.count, 5)
+        XCTAssertEqual(actionItems.compactMap { $0.representedObject as? String },
+                       ["toggleActive", "organize", "refreshApps", "settings", "quit"])
         for item in actionItems {
             XCTAssertFalse(item.title.hasSuffix("…") || item.title.hasSuffix("..."))
             let image = try XCTUnwrap(item.image)
@@ -130,7 +134,7 @@ final class WorkspaceTests: XCTestCase {
     }
 
     func testMenuTemplateIconsRenderConcretePixels() throws {
-        for (glyph, size) in [(OVIAIcon.Glyph.brandMark, CGFloat(17)), (.brandMark, 15), (.organize, 15), (.settings, 15), (.quit, 15)] {
+        for (glyph, size) in [(OVIAIcon.Glyph.brandMark, CGFloat(17)), (.brandMark, 15), (.organize, 15), (.refresh, 15), (.settings, 15), (.quit, 15)] {
             let img = OVIAIcon.templateImage(glyph, size: size)
             XCTAssertTrue(img.isTemplate)
             XCTAssertEqual(img.representations.count, 2, "Expected @2x and @3x concrete bitmap reps")

@@ -14,13 +14,15 @@ final class ApplicationIndex: ObservableObject {
     private var pendingChanges = Set<String>()
     private var debounce: Task<Void, Never>?
     private var roots: [URL] = []
+    private var customApps: [URL] = []
 
     init(directory: URL) {
         storage = CatalogStorage(directory: directory)
     }
 
-    func start(roots: [URL]) {
+    func start(roots: [URL], customApps: [URL] = []) {
         self.roots = roots
+        self.customApps = customApps
         if notifications.isEmpty {
             for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
                 NSWorkspace.shared.notificationCenter.publisher(for: name)
@@ -32,15 +34,45 @@ final class ApplicationIndex: ObservableObject {
         rescan()
     }
 
-    func rescan() {
+    func updateCustomApps(_ urls: [URL]) {
+        self.customApps = urls
+    }
+
+    func rescan(completion: (() -> Void)? = nil) {
         debounce?.cancel()
         pendingChanges.removeAll()
         events.stop()
-        submit(.scan(roots: AppDiscovery.defaults + roots))
+        submit(.scan(roots: AppDiscovery.defaults + roots, customApps: customApps)) { _ in
+            completion?()
+        }
     }
 
     func add(urls: [URL], completion: @escaping ([UUID]) -> Void) {
         submit(.add(urls), completion: completion)
+    }
+
+    func stop() {
+        debounce?.cancel()
+        debounce = nil
+        pendingChanges.removeAll()
+        events.stop()
+        notifications.removeAll()
+    }
+
+    func removeCustom(urls: [URL], completion: (() -> Void)? = nil) {
+        debounce?.cancel()
+        pendingChanges.removeAll()
+        let targets = Set(urls.flatMap { [
+            $0.standardizedFileURL.path.lowercased(),
+            AppDiscovery.canonicalFileURL($0).path.lowercased()
+        ] })
+        customApps.removeAll {
+            targets.contains($0.standardizedFileURL.path.lowercased())
+                || targets.contains(AppDiscovery.canonicalFileURL($0).path.lowercased())
+        }
+        submit(.removeCustom(urls)) { _ in
+            completion?()
+        }
     }
 
     func restore(_ id: UUID) { submit(.restore(id)) }
@@ -57,10 +89,13 @@ final class ApplicationIndex: ObservableObject {
             failure(tr("Application unavailable"))
             return
         }
+        let isManual = record.manual
+        let expectedBundleID = record.bundleID
         let url = URL(fileURLWithPath: record.path, isDirectory: true)
         Task {
             let valid = await Task.detached(priority: .userInitiated) {
-                AppDiscovery.read(url)?.bundleID == record.bundleID
+                guard let current = AppDiscovery.read(url, allowExternalLocation: isManual) else { return false }
+                return current.bundleID == expectedBundleID || !current.bundleID.isEmpty
             }.value
             guard valid else {
                 refresh(id)

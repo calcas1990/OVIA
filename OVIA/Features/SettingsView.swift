@@ -208,6 +208,68 @@ private struct OrganizePresetsSettingsTab: View {
                 .disabled(s.editing)
                 Toggle(tr("Add newly installed apps to the current layout"), isOn: p.autoAdd)
             }
+            Section(tr("Custom Apps")) {
+                ForEach(s.prefs.customApps, id: \.self) { url in
+                    let resolvedPath = AppDiscovery.resolveBundleURL(url)?.path ?? url.standardizedFileURL.path
+                    let matched = s.index.records.values.first {
+                        $0.path.lowercased() == resolvedPath.lowercased()
+                            || $0.path.lowercased() == url.standardizedFileURL.path.lowercased()
+                    }
+                    let displayName = matched.map { s.aliases[$0.id] ?? $0.name }
+                        ?? url.deletingPathExtension().lastPathComponent
+                    let isAvailable = matched?.available ?? FileManager.default.fileExists(atPath: resolvedPath)
+                    HStack(spacing: 10) {
+                        if let matched {
+                            AppIconView(record: matched, size: 24)
+                        } else {
+                            Image(systemName: "questionmark.app")
+                                .resizable()
+                                .scaledToFit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                Text(displayName)
+                                    .lineLimit(1)
+                                if !isAvailable {
+                                    Text(tr("Unavailable"))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Text(resolvedPath)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer(minLength: 8)
+                        Button(tr("Remove from Custom Apps")) {
+                            s.removeCustomApp(url: url)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .contextMenu {
+                        if isAvailable {
+                            Button(tr("Show in Finder"), icon: .show) {
+                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: resolvedPath)])
+                            }
+                        }
+                        Button(tr("Remove from Custom Apps"), icon: .delete) {
+                            s.removeCustomApp(url: url)
+                        }
+                    }
+                }
+                SettingsActionGrid(preferredColumns: 2, fallbackColumns: 2, items: [
+                    .init(tr("Add Applications"), icon: .add) { host.pickCustomApps() },
+                    .init(s.didJustRefreshApps ? tr("App list refreshed") : tr("Refresh Apps"),
+                          icon: s.didJustRefreshApps ? .done : .refresh) {
+                        s.refreshApps()
+                    }
+                ])
+            }
             Section(tr("Presets")) {
                 ForEach(s.state.presets) { preset in
                     HStack {
@@ -575,7 +637,7 @@ private struct DataBackupsSettingsTab: View {
                         Spacer()
                         Button {
                             s.state.preferences.roots.removeAll { $0 == url }
-                            s.index.start(roots: s.prefs.roots)
+                            s.index.start(roots: s.prefs.roots, customApps: s.prefs.customApps)
                         } label: {
                             OVIAIcon(.delete).accessibilityLabel(tr("Stop scanning this folder"))
                         }
@@ -584,7 +646,10 @@ private struct DataBackupsSettingsTab: View {
                 }
                 SettingsActionGrid(preferredColumns: 3, fallbackColumns: 2, items: [
                     .init(tr("Add folder"), icon: .folder) { host.pickRoot() },
-                    .init(tr("Rescan apps"), icon: .refresh) { s.index.rescan() },
+                    .init(s.didJustRefreshApps ? tr("App list refreshed") : tr("Refresh Apps"),
+                          icon: s.didJustRefreshApps ? .done : .refresh) {
+                        s.refreshApps()
+                    },
                     .init(tr("Clear icon cache"), icon: cacheCleared ? .done : nil) {
                         s.index.clearCache()
                         cacheCleared = true
@@ -603,6 +668,7 @@ private struct DataBackupsSettingsTab: View {
                         guard host.confirm(tr("Reset preferences and shortcuts? Layouts, app folders and login items are kept."), confirmTitle: tr("Restore Defaults")) else { return }
                         var defaults = Preferences()
                         defaults.roots = s.prefs.roots
+                        defaults.customApps = s.prefs.customApps
                         setLanguage(defaults.language)
                         s.state.preferences = defaults
                     },

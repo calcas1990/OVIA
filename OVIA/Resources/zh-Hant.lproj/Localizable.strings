@@ -244,3 +244,7 @@
 "No conflicting macOS trackpad gestures detected." = "未偵測到衝突的系統觸控式軌跡板手勢。";
 "Page %d" = "第 %d 頁";
 "Page %d of %d" = "第 %d 頁，共 %d 頁";
+"Refresh Apps" = "重新整理應用程式";
+"App list refreshed" = "已重新整理應用程式列表";
+"Custom Apps" = "自訂應用程式";
+"Remove from Custom Apps" = "移出自訂列表";

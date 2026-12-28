@@ -246,3 +246,7 @@
 "No conflicting macOS trackpad gestures detected." = "未检测到冲突的系统触控板手势。";
 "Page %d" = "第 %d 页";
 "Page %d of %d" = "第 %d 页，共 %d 页";
+"Refresh Apps" = "刷新应用列表";
+"App list refreshed" = "应用列表已刷新";
+"Custom Apps" = "自定义应用";
+"Remove from Custom Apps" = "移出自定义列表";

@@ -22,10 +22,17 @@ final class IconCache {
         images.removeAllObjects()
     }
 
-    // Use the system bundle icon, without Finder's alias badge for the Safari link.
+    // Use the canonical bundle icon without Finder's alias badge on symbolic links or aliases.
     nonisolated private static func originalIcon(_ path: String) -> NSImage {
         let safari = "/System/Cryptexes/App/System/Applications/Safari.app"
-        let source = path == "/Applications/Safari.app" && FileManager.default.fileExists(atPath: safari) ? safari : path
+        let source: String
+        if path == "/Applications/Safari.app" && FileManager.default.fileExists(atPath: safari) {
+            source = safari
+        } else if let resolved = AppDiscovery.resolveBundleURL(URL(fileURLWithPath: path)) {
+            source = resolved.path
+        } else {
+            source = path
+        }
         return NSWorkspace.shared.icon(forFile: source)
     }
 

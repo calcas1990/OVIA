@@ -95,4 +95,240 @@ final class IndexTests: XCTestCase {
         XCTAssertThrowsError(try CatalogStorage(directory: root).open())
         XCTAssertEqual(try Data(contentsOf: file), data)
     }
+
+    private func writeMockMacApp(at appURL: URL,
+                                 bundleID: String?,
+                                 executable: String = "MockExec",
+                                 displayName: String? = nil,
+                                 uiElement: Bool = false,
+                                 backgroundOnly: Bool = false) throws {
+        let fm = FileManager.default
+        let contents = appURL.appendingPathComponent("Contents", isDirectory: true)
+        let macos = contents.appendingPathComponent("MacOS", isDirectory: true)
+        try fm.createDirectory(at: macos, withIntermediateDirectories: true)
+        var plist: [String: Any] = [
+            "CFBundlePackageType": "APPL",
+            "CFBundleExecutable": executable,
+            "CFBundleName": displayName ?? appURL.deletingPathExtension().lastPathComponent,
+            "CFBundleShortVersionString": "1.0"
+        ]
+        if let bundleID { plist["CFBundleIdentifier"] = bundleID }
+        if let displayName { plist["CFBundleDisplayName"] = displayName }
+        if uiElement { plist["LSUIElement"] = true }
+        if backgroundOnly { plist["LSBackgroundOnly"] = true }
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: contents.appendingPathComponent("Info.plist"))
+        let execURL = macos.appendingPathComponent(executable)
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: execURL)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: execURL.path)
+    }
+
+    private func writeMockWrappedIOSApp(at appURL: URL,
+                                        innerAppName: String,
+                                        bundleID: String?,
+                                        executable: String,
+                                        displayName: String,
+                                        includeWrappedSymlink: Bool = true) throws {
+        let fm = FileManager.default
+        let innerApp = appURL
+            .appendingPathComponent("Wrapper", isDirectory: true)
+            .appendingPathComponent("\(innerAppName).app", isDirectory: true)
+        try fm.createDirectory(at: innerApp, withIntermediateDirectories: true)
+        var plist: [String: Any] = [
+            "CFBundlePackageType": "APPL",
+            "CFBundleExecutable": executable,
+            "CFBundleName": innerAppName,
+            "CFBundleDisplayName": displayName,
+            "CFBundleShortVersionString": "2.4.0"
+        ]
+        if let bundleID { plist["CFBundleIdentifier"] = bundleID }
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: innerApp.appendingPathComponent("Info.plist"))
+        let execURL = innerApp.appendingPathComponent(executable)
+        try Data([0xCF, 0xFA, 0xED, 0xFE]).write(to: execURL)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: execURL.path)
+        if includeWrappedSymlink {
+            try fm.createSymbolicLink(
+                atPath: appURL.appendingPathComponent("WrappedBundle").path,
+                withDestinationPath: "Wrapper/\(innerAppName).app"
+            )
+        }
+    }
+
+    func testDiscoveryCoversWrappedIOSBundlesMenuBarAppsSymlinksAliasesAndFiltersDaemonsAndHelpers() throws {
+        let fm = FileManager.default
+        let workspaceDir = AppDiscovery.canonicalFileURL(TestPaths.unique("ScanCoverage"))
+        defer { try? fm.removeItem(at: workspaceDir) }
+
+        let scanRoot = workspaceDir.appendingPathComponent("Applications", isDirectory: true)
+        let externalStore = workspaceDir.appendingPathComponent("Caskroom", isDirectory: true)
+        try fm.createDirectory(at: scanRoot, withIntermediateDirectories: true)
+        try fm.createDirectory(at: externalStore, withIntermediateDirectories: true)
+
+        // 1. iOS WrappedBundle structure (`*.app/WrappedBundle -> Wrapper/*.app`)
+        let rednoteURL = scanRoot.appendingPathComponent("rednote.app", isDirectory: true)
+        try writeMockWrappedIOSApp(at: rednoteURL,
+                                   innerAppName: "discover",
+                                   bundleID: "com.mock.rednote",
+                                   executable: "discover",
+                                   displayName: "小红书",
+                                   includeWrappedSymlink: true)
+
+        // 2. iOS Wrapper/*.app fallback without WrappedBundle symlink
+        let wrapperOnlyURL = scanRoot.appendingPathComponent("Xiaomi Home.app", isDirectory: true)
+        try writeMockWrappedIOSApp(at: wrapperOnlyURL,
+                                   innerAppName: "MiHome",
+                                   bundleID: "com.mock.mihome",
+                                   executable: "MiHome",
+                                   displayName: "米家",
+                                   includeWrappedSymlink: false)
+
+        // 3. Valid app without CFBundleIdentifier -> falls back to canonical path, never dropped
+        let noIDURL = scanRoot.appendingPathComponent("MissingIDTool.app", isDirectory: true)
+        try writeMockMacApp(at: noIDURL, bundleID: nil, executable: "MissingIDTool")
+
+        // 4. Top-level menu bar app (`LSUIElement = true`) + nested helper inside `.app/Contents/Helpers/`
+        let menuBarURL = scanRoot.appendingPathComponent("Paste.app", isDirectory: true)
+        try writeMockMacApp(at: menuBarURL, bundleID: "com.mock.paste", executable: "Paste", uiElement: true)
+        let nestedHelperURL = menuBarURL.appendingPathComponent("Contents/Helpers/Paste Helper.app", isDirectory: true)
+        try writeMockMacApp(at: nestedHelperURL, bundleID: "com.mock.paste.helper", executable: "PasteHelper", uiElement: true)
+        XCTAssertNil(AppDiscovery.read(nestedHelperURL), "Nested helper inside .app/Contents/ must never be accepted")
+
+        // 5. Pure headless background daemon (`LSBackgroundOnly = true`) -> marked filtered
+        let daemonURL = scanRoot.appendingPathComponent("PureDaemon.app", isDirectory: true)
+        try writeMockMacApp(at: daemonURL, bundleID: "com.mock.daemon", executable: "PureDaemon", backgroundOnly: true)
+
+        // 6. Symlink & Finder Alias in nested user subfolder pointing to the same external `.app` -> resolved & deduplicated
+        let externalAppURL = externalStore.appendingPathComponent("RealHub.app", isDirectory: true)
+        try writeMockMacApp(at: externalAppURL, bundleID: "com.mock.ghub", executable: "RealHub", uiElement: true)
+        let subFolder = scanRoot.appendingPathComponent("Web & Brew Apps", isDirectory: true)
+        try fm.createDirectory(at: subFolder, withIntermediateDirectories: true)
+        let symlinkURL = subFolder.appendingPathComponent("RealHub.app")
+        try fm.createSymbolicLink(at: symlinkURL, withDestinationURL: externalAppURL)
+        let aliasURL = subFolder.appendingPathComponent("RealHub Alias")
+        let bookmark = try externalAppURL.bookmarkData(options: .suitableForBookmarkFile,
+                                                       includingResourceValuesForKeys: nil,
+                                                       relativeTo: nil)
+        try URL.writeBookmarkData(bookmark, to: aliasURL)
+
+        let discovered = AppDiscovery.scan([scanRoot])
+        let visible = discovered.filter { !$0.filtered }
+        let filtered = discovered.filter(\.filtered)
+
+        let visibleBundleIDs = Set(visible.map(\.bundleID))
+        XCTAssertTrue(visibleBundleIDs.contains("com.mock.rednote"), "WrappedBundle iOS app must be discovered")
+        XCTAssertTrue(visibleBundleIDs.contains("com.mock.mihome"), "Wrapper/*.app iOS app must be discovered")
+        XCTAssertTrue(visibleBundleIDs.contains(noIDURL.path), "Missing bundleIdentifier must fallback to canonical path")
+        XCTAssertTrue(visibleBundleIDs.contains("com.mock.paste"), "Top-level LSUIElement menu bar app must NOT be filtered")
+        XCTAssertTrue(visibleBundleIDs.contains("com.mock.ghub"), "Symlinked/aliased app must be discovered")
+        XCTAssertFalse(discovered.contains { $0.bundleID == "com.mock.paste.helper" }, "Nested helper inside .app/Contents/ must be excluded")
+
+        // Verify symlink + Finder Alias pointing to the same `.app` deduplicate cleanly to 1 record
+        XCTAssertEqual(discovered.filter { $0.bundleID == "com.mock.ghub" }.count, 1)
+        XCTAssertEqual(discovered.first { $0.bundleID == "com.mock.ghub" }?.path, externalAppURL.path)
+
+        // Verify pure LSBackgroundOnly daemon is filtered out from visible apps
+        XCTAssertEqual(filtered.map(\.bundleID), ["com.mock.daemon"])
+
+        // Verify WrappedBundle alternate display name is indexed for search
+        let rednoteRecord = try XCTUnwrap(visible.first { $0.bundleID == "com.mock.rednote" })
+        XCTAssertTrue(rednoteRecord.name == "rednote" || rednoteRecord.name == "小红书")
+        var search = SearchIndex(records: visible)
+        XCTAssertTrue(search.find("小红书", aliases: [:]).contains(rednoteRecord.id))
+    }
+
+    @MainActor
+    func testCustomAppLifecycleAddPersistReloadRefreshAndRemoveWithoutDeletingOriginal() async throws {
+        let fm = FileManager.default
+        let sandbox = AppDiscovery.canonicalFileURL(TestPaths.unique("CustomAppFlow"))
+        defer { try? fm.removeItem(at: sandbox) }
+
+        let sessionDir = sandbox.appendingPathComponent("SessionData", isDirectory: true)
+        // Include `build` in path to verify custom apps inside developer build folders work seamlessly
+        let devFolder = sandbox.appendingPathComponent("Developer/build/Release", isDirectory: true)
+        let downloadsFolder = sandbox.appendingPathComponent("Downloads", isDirectory: true)
+        try fm.createDirectory(at: devFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: downloadsFolder, withIntermediateDirectories: true)
+
+        let customStudioURL = devFolder.appendingPathComponent("CustomStudio.app", isDirectory: true)
+        let tempToolURL = downloadsFolder.appendingPathComponent("TempTool.app", isDirectory: true)
+        try writeMockMacApp(at: customStudioURL, bundleID: "com.custom.studio", executable: "CustomStudio")
+        try writeMockWrappedIOSApp(at: tempToolURL,
+                                   innerAppName: "TempInner",
+                                   bundleID: "com.custom.temptool",
+                                   executable: "TempInner",
+                                   displayName: "TempTool")
+
+        // 1. Start session and wait for initial scan
+        let session = Session(directory: sessionDir)
+        session.start()
+        for _ in 0..<100 where !session.index.ready { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(session.index.ready)
+        let baselinePagesCount = session.state.active.pages.count
+        let baselineFirstPage = session.state.active.pages.first
+
+        // 2. Add custom `.app` bundles -> persisted in `prefs.customApps`, immediately searchable & placed on launcher
+        var addedIDs: [UUID] = []
+        let addDone = expectation(description: "addCustomApps")
+        session.addCustomApps([customStudioURL, tempToolURL]) { ids in
+            addedIDs = ids
+            addDone.fulfill()
+        }
+        await fulfillment(of: [addDone], timeout: 5.0)
+        XCTAssertEqual(addedIDs.count, 2)
+
+        let studioID = try XCTUnwrap(session.index.records.values.first { $0.bundleID == "com.custom.studio" }?.id)
+        let tempID = try XCTUnwrap(session.index.records.values.first { $0.bundleID == "com.custom.temptool" }?.id)
+        XCTAssertEqual(session.index.records[studioID]?.available, true)
+        XCTAssertEqual(session.index.records[studioID]?.manual, true)
+        XCTAssertTrue(session.isCustomApp(try XCTUnwrap(session.index.records[studioID])))
+        XCTAssertTrue(session.state.active.appIDs.contains(studioID))
+        XCTAssertTrue(session.state.active.appIDs.contains(tempID))
+        XCTAssertTrue(session.index.search("CustomStudio", aliases: [:]).contains(studioID))
+        XCTAssertGreaterThanOrEqual(session.state.active.pages.count, baselinePagesCount)
+        if baselinePagesCount > 1 {
+            XCTAssertEqual(session.state.active.pages.first, baselineFirstPage, "Existing first page order must stay intact")
+        }
+        XCTAssertTrue(session.flush())
+        session.index.stop()
+
+        // 3. Reload from persisted `state.json` -> custom apps survive reload
+        let reloaded = Session(directory: sessionDir)
+        XCTAssertEqual(reloaded.prefs.customApps.count, 2)
+        reloaded.start()
+        for _ in 0..<100 where !reloaded.index.ready { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(reloaded.index.ready)
+        XCTAssertEqual(reloaded.index.records[studioID]?.available, true)
+        XCTAssertEqual(reloaded.index.records[tempID]?.available, true)
+        XCTAssertTrue(reloaded.state.active.appIDs.contains(studioID))
+        XCTAssertTrue(reloaded.state.active.appIDs.contains(tempID))
+
+        // 4. Manual refresh preserves existing custom apps and triggers non-intrusive feedback
+        let refreshDone1 = expectation(description: "refreshAppsKeep")
+        reloaded.refreshApps { refreshDone1.fulfill() }
+        await fulfillment(of: [refreshDone1], timeout: 5.0)
+        XCTAssertTrue(reloaded.didJustRefreshApps)
+        XCTAssertEqual(reloaded.index.records[studioID]?.available, true)
+        XCTAssertTrue(reloaded.state.active.appIDs.contains(studioID))
+
+        // 5. Simulate uninstalling `TempTool.app` on disk -> manual refresh validates path existence and prunes stale tile
+        try fm.removeItem(at: tempToolURL)
+        let refreshDone2 = expectation(description: "refreshAppsPruneUninstalled")
+        reloaded.refreshApps { refreshDone2.fulfill() }
+        await fulfillment(of: [refreshDone2], timeout: 5.0)
+        XCTAssertEqual(reloaded.index.records[tempID]?.available, false)
+        XCTAssertFalse(reloaded.state.active.appIDs.contains(tempID), "Uninstalled stale entry must be pruned from active canvas")
+        XCTAssertTrue(reloaded.state.active.appIDs.contains(studioID), "Remaining custom app must stay untouched")
+
+        // 6. Remove `CustomStudio.app` from custom list -> removed from OVIA, original `.app` on disk is NEVER deleted
+        let removeDone = expectation(description: "removeCustomApp")
+        reloaded.removeCustomApp(url: customStudioURL) { removeDone.fulfill() }
+        await fulfillment(of: [removeDone], timeout: 5.0)
+        XCTAssertFalse(reloaded.prefs.customApps.contains { $0.standardizedFileURL.path.lowercased() == customStudioURL.path.lowercased() })
+        XCTAssertFalse(reloaded.state.active.appIDs.contains(studioID))
+        XCTAssertEqual(reloaded.index.records[studioID]?.available, false)
+        XCTAssertTrue(fm.fileExists(atPath: customStudioURL.path),
+                      "Removing from OVIA custom list must NEVER delete the original .app bundle on disk")
+        XCTAssertTrue(fm.fileExists(atPath: customStudioURL.appendingPathComponent("Contents/MacOS/CustomStudio").path))
+    }
 }

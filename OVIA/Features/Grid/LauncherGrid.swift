@@ -16,6 +16,8 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
     let fullScreen: Bool
     var horizontalInset: CGFloat = 0
     var fullScreenBlock: FullScreenBlockMetrics? = nil
+    var viewportHeight: CGFloat = 0
+    var gridTopOffset: CGFloat = 0
     var quickPadding: CGSize = .zero
     var quickTargetSize: CGSize? = nil
     var quickDockSide: DockSide = .bottom
@@ -53,29 +55,35 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let active = previewFolder ?? layout.pages.joined().first { $0.id == folder && $0.isFolder }
+            let cardMetrics = Self.folderCardGeometry(
+                gridAreaSize: proxy.size,
+                horizontalInset: horizontalInset,
+                fullScreen: fullScreen,
+                viewportHeight: viewportHeight,
+                gridTopOffset: gridTopOffset
+            )
             ZStack {
-                GridDeck(host: self, container: nil, horizontalInset: horizontalInset, page: $page, anchor: $anchor,
-                         previewFolder: $previewFolder, draggingOutOfFolder: $draggingOutOfFolder, jiggling: $jiggling)
+                GridDeck(host: self, container: nil, horizontalInset: horizontalInset, cardGeometry: cardMetrics,
+                         page: $page, anchor: $anchor, previewFolder: $previewFolder,
+                         draggingOutOfFolder: $draggingOutOfFolder, jiggling: $jiggling)
                     .opacity(active == nil || draggingOutOfFolder ? 1 : 0.26)
                     .accessibilityHidden(active != nil && !draggingOutOfFolder)
                 if active != nil && previewFolder == nil && !draggingOutOfFolder {
                     DragSpace(action: { folder = nil })
                 }
                 if let active {
-                    let contentW = max(1, proxy.size.width - horizontalInset * 2)
-                    let width = min(max(280, contentW * 0.76), 720)
-                    let height = min(max(220, proxy.size.height * 0.78), 520)
                     VStack(spacing: 10) {
                         FolderHeading(folder: active,
                                       locked: layout.locked,
                                       autoRenameFolderID: $autoRenameFolderID,
                                       rename: rename)
                             .padding(.horizontal, 22)
-                        GridDeck(host: self, container: active, horizontalInset: 22, page: $folderPage, anchor: $anchor,
-                                 previewFolder: $previewFolder, draggingOutOfFolder: $draggingOutOfFolder, jiggling: $jiggling)
+                        GridDeck(host: self, container: active, horizontalInset: 22, cardGeometry: cardMetrics,
+                                 page: $folderPage, anchor: $anchor, previewFolder: $previewFolder,
+                                 draggingOutOfFolder: $draggingOutOfFolder, jiggling: $jiggling)
                     }
                     .padding(.vertical, 18)
-                    .frame(width: width, height: height)
+                    .frame(width: cardMetrics.width, height: cardMetrics.height)
                     .background {
                         let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
                         if opaque {
@@ -90,6 +98,7 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
                     .scaleEffect(draggingOutOfFolder ? 0.22 : 1, anchor: anchor)
                     .allowsHitTesting(!draggingOutOfFolder)
                     .transition(reduced ? .identity : .scale(scale: 0.22, anchor: anchor).combined(with: .opacity))
+                    .offset(y: cardMetrics.verticalShift)
                     .id(active.id)
                 }
             }
@@ -107,6 +116,39 @@ struct LauncherGrid<IconContent: View, MenuContent: View>: View {
                 }
             }
         }
+    }
+
+    struct FolderCardGeometry: Equatable {
+        let gridAreaSize: CGSize
+        let width: CGFloat
+        let height: CGFloat
+        let localCenterY: CGFloat
+        let verticalShift: CGFloat
+    }
+
+    static func folderCardGeometry(gridAreaSize: CGSize,
+                                   horizontalInset: CGFloat,
+                                   fullScreen: Bool,
+                                   viewportHeight: CGFloat,
+                                   gridTopOffset: CGFloat) -> FolderCardGeometry {
+        let contentW = max(1, gridAreaSize.width - horizontalInset * 2)
+        let width = min(max(280, contentW * 0.76), 720)
+        let referenceH = viewportHeight > 0 ? viewportHeight : gridAreaSize.height
+        let idealLocalCenterY = viewportHeight > 0
+            ? (viewportHeight * 0.5 - gridTopOffset)
+            : (gridAreaSize.height * 0.5)
+        let maxSymmetricH = max(220, min(gridAreaSize.height - 16, (idealLocalCenterY + 2) * 2))
+        let maxCardH = min(520, maxSymmetricH)
+        let height = min(max(220, (referenceH * (fullScreen ? 0.56 : 0.68)).rounded()), maxCardH)
+        let minSafeCenterY = height * 0.5 - 2
+        let maxSafeCenterY = max(minSafeCenterY, gridAreaSize.height - height * 0.5 - 12)
+        let localCenterY = min(max(idealLocalCenterY, minSafeCenterY), maxSafeCenterY)
+        let verticalShift = (localCenterY - gridAreaSize.height * 0.5).rounded()
+        return FolderCardGeometry(gridAreaSize: gridAreaSize,
+                                  width: width,
+                                  height: height,
+                                  localCenterY: localCenterY,
+                                  verticalShift: verticalShift)
     }
 }
 
@@ -262,6 +304,7 @@ private struct GridDeck<IconContent: View, MenuContent: View>: View {
     let host: LauncherGrid<IconContent, MenuContent>
     let container: Tile?
     let horizontalInset: CGFloat
+    let cardGeometry: LauncherGrid<IconContent, MenuContent>.FolderCardGeometry
     @Binding var page: Int
     @Binding var anchor: UnitPoint
     @Binding var previewFolder: Tile?
@@ -609,7 +652,15 @@ private extension GridDeck {
         let folders = Set(host.layout.pages.joined().filter(\.isFolder).map(\.id))
         func point(_ index: Int) -> UnitPoint {
             let p = m.iconCenter(index)
-            return UnitPoint(x: p.x / max(1, size.width), y: p.y / max(1, size.height))
+            guard container == nil, cardGeometry.width > 1, cardGeometry.height > 1 else {
+                return UnitPoint(x: p.x / max(1, size.width), y: p.y / max(1, size.height))
+            }
+            let iconLocalX = (cardGeometry.gridAreaSize.width - size.width) * 0.5 + p.x
+            let cardMinX = (cardGeometry.gridAreaSize.width - cardGeometry.width) * 0.5
+            let cardMinY = cardGeometry.localCenterY - cardGeometry.height * 0.5
+            let ax = (iconLocalX - cardMinX) / cardGeometry.width
+            let ay = (p.y - cardMinY) / cardGeometry.height
+            return UnitPoint(x: min(max(ax, -0.4), 1.4), y: min(max(ay, -0.4), 1.4))
         }
         return GridInput(
             metrics: m,

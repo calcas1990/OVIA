@@ -244,3 +244,7 @@
 "No conflicting macOS trackpad gestures detected." = "競合する macOS トラックパッドジェスチャはありません。";
 "Page %d" = "ページ %d";
 "Page %d of %d" = "%d / %d ページ";
+"Refresh Apps" = "アプリ一覧を更新";
+"App list refreshed" = "アプリ一覧を更新しました";
+"Custom Apps" = "カスタムアプリ";
+"Remove from Custom Apps" = "カスタム一覧から外す";

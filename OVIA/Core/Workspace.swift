@@ -16,6 +16,7 @@ struct Preferences: Codable, Equatable {
     var language = 0, appearance = 0, material = 0
     var font = 13.0, opacity = 0.25
     var roots: [URL] = []
+    var customApps: [URL] = []
     var shortcuts: [String: Shortcut] = [:]
 
     init() {}
@@ -68,6 +69,7 @@ struct Preferences: Codable, Equatable {
         font = try c.decodeIfPresent(Double.self, forKey: .font) ?? 13.0
         opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? 0.25
         roots = try c.decodeIfPresent([URL].self, forKey: .roots) ?? []
+        customApps = try c.decodeIfPresent([URL].self, forKey: .customApps) ?? []
         var decodedShortcuts = try c.decodeIfPresent([String: Shortcut].self, forKey: .shortcuts) ?? [:]
         if decodedShortcuts[Self.primaryShortcutKey] == nil {
             for legacyKey in [launchMode.rawValue, "window", "full", "quick"] {

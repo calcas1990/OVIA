@@ -244,3 +244,7 @@
 "No conflicting macOS trackpad gestures detected." = "충돌하는 macOS 트랙패드 제스처가 감지되지 않았습니다.";
 "Page %d" = "%d페이지";
 "Page %d of %d" = "%d / %d페이지";
+"Refresh Apps" = "앱 목록 새로 고침";
+"App list refreshed" = "앱 목록을 새로 고쳤습니다";
+"Custom Apps" = "사용자 지정 앱";
+"Remove from Custom Apps" = "사용자 지정 목록에서 제거";

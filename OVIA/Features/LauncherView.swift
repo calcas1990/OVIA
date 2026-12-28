@@ -27,16 +27,39 @@ struct LauncherView: View {
                             showDots: p.dots
                         )
                         : nil
+                    let headerTop = fsBlock?.searchTop ?? insets.searchTop
+                    let headerHeight: CGFloat = full ? 58 : 48
+                    let topGap = fsBlock?.searchToGridGap ?? insets.topGap
+                    let gridTopOffset = headerTop + headerHeight + topGap
                     VStack(spacing: 0) {
                         // Main Organize surface directly uses the finished Window Mode ("成品页") header & layout;
                         // all Organize action buttons reside inside the Unorganized floating window.
-                        launcherHeader(width: proxy.size.width, full: full, topPadding: fsBlock?.searchTop ?? insets.searchTop)
+                        launcherHeader(width: proxy.size.width, full: full, topPadding: headerTop)
                         grid(full: full,
                              horizontalInset: fsBlock?.horizontalInset ?? insets.horizontal,
-                             fullScreenBlock: fsBlock)
-                            .padding(.top, fsBlock?.searchToGridGap ?? insets.topGap)
+                             fullScreenBlock: fsBlock,
+                             viewportHeight: proxy.size.height,
+                             gridTopOffset: gridTopOffset)
+                            .padding(.top, topGap)
                     }
                     .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                    .overlay(alignment: .bottom) {
+                        if s.showRefreshHUD {
+                            HStack(spacing: 6) {
+                                OVIAIcon(.done, size: 13)
+                                    .foregroundStyle(Color.accentColor)
+                                Text(tr("App list refreshed"))
+                                    .font(.system(size: 12.5, weight: .medium))
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .glassEffect(.regular, in: Capsule())
+                            .padding(.bottom, full ? max(28, insets.dotsBottom * 0.5) : 14)
+                            .allowsHitTesting(false)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
+                    }
+                    .animation(s.motion ? .easeOut(duration: 0.18) : nil, value: s.showRefreshHUD)
                 }
                 .background {
                     // Window mode already sits inside GlassWindow's continuous NSGlassEffectView.
@@ -88,6 +111,8 @@ struct LauncherView: View {
     private func grid(full: Bool,
                       horizontalInset: CGFloat = 0,
                       fullScreenBlock: FullScreenBlockMetrics? = nil,
+                      viewportHeight: CGFloat = 0,
+                      gridTopOffset: CGFloat = 0,
                       quickPadding: CGSize = .zero,
                       quickTargetSize: CGSize? = nil,
                       quickDockSide: DockSide = .bottom) -> some View {
@@ -99,6 +124,8 @@ struct LauncherView: View {
             fullScreen: full,
             horizontalInset: horizontalInset,
             fullScreenBlock: fullScreenBlock,
+            viewportHeight: viewportHeight,
+            gridTopOffset: gridTopOffset,
             quickPadding: quickPadding,
             quickTargetSize: quickTargetSize,
             quickDockSide: quickDockSide,
@@ -264,6 +291,12 @@ struct LauncherView: View {
 
     private var blankSpace: some View {
         DragSpace(action: s.folder != nil ? { s.folder = nil } : s.mode == .full ? { host.escape() } : nil)
+            .contextMenu {
+                if s.editing {
+                    Button(tr("Add Applications"), icon: .add) { host.pickCustomApps() }
+                    Button(tr("Refresh Apps"), icon: .refresh) { s.refreshApps(showHUD: true) }
+                }
+            }
     }
 }
 

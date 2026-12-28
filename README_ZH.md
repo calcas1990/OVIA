@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
-    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.svg">
-    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="160" height="61">
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.png" type="image/png">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.png" type="image/png">
+    <img src="Docs/Assets/ovia-wordmark-black.png" alt="OVIA" width="160" height="61">
   </picture>
 </p>
 
@@ -45,17 +45,17 @@
 <p align="center">打开即可直接打字搜索（支持拼音与首字母匹配），按一次 <code>Esc</code> 清空检索，再按一次收起。<br>拖拽应用或文件夹停靠左右边缘，短暂首延迟后持续按住可连续翻越多页，亦可在拖拽途中直接拨动鼠标滚轮或触控板双指翻页。</p>
 
 <p align="center"><img src="Docs/Assets/readme/folder-open.webp" alt="OVIA 文件夹展开态" width="88%"></p>
-<p align="center"><sub>NATIVE FOLDERS &nbsp; / &nbsp; 中心滞回防逃跑建组、原地重命名、拖出文件夹流畅不断链、2&rarr;1 自动解散不丢项，全程支持 <code>⌘Z</code> 撤销</sub></p>
+<p align="center"><sub>NATIVE FOLDERS &nbsp; / &nbsp; 全屏与窗口界面正居中展开、中心滞回防逃跑建组、原地重命名、拖出流畅不断链、2&rarr;1 自动解散，全程支持 <code>⌘Z</code> 撤销</sub></p>
 
 <br><br>
 
 <a name="organize"></a>
 <p align="center"><sub>03 &nbsp; / &nbsp; DUAL-WINDOW ORGANIZE MODE</sub></p>
 <h2 align="center">双窗口整理，井井有条</h2>
-<p align="center">按 <code>⌘E</code> 进入独立双窗口整理工作台。左侧直接以成品窗口呈现当前画布（常驻尾随空白新页支持滚轮直达），<br>右侧汇聚全部待整理应用并在标题栏集成 5 图标玻璃操作胶囊——两边严格互斥（包含文件夹内子应用）。<br>既可点击图标右上角黑白 <code>+</code> / <code>-</code> 角标一键加入当前页或收回，也可自由跨窗拖拽，确认点击勾选按钮后方才提交。</p>
+<p align="center">按 <code>⌘E</code> 进入独立双窗口整理工作台。左侧直接以成品窗口呈现当前画布（常驻尾随空白新页支持滚轮直达），<br>右侧汇聚全部待整理应用并在标题栏集成 5 图标玻璃操作胶囊与轻量「添加应用 / 刷新应用列表」工具栏——两边严格互斥（包含文件夹内子应用）。<br>既可点击图标右上角黑白 <code>+</code> / <code>-</code> 角标一键加入当前页或收回，也可自由跨窗拖拽，确认点击勾选按钮后方才提交。</p>
 
 <img src="Docs/Assets/readme/organize-mode.webp" alt="OVIA 双窗口整理模式" width="100%">
-<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; 左侧成品画布配备 <code>-</code> 角标 &nbsp;·&nbsp; 右侧待整理区集成顶部 5 图标操作胶囊、<code>+</code> 角标、阻尼回弹与上下柔边渐隐</sub></p>
+<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; 左侧成品画布配备 <code>-</code> 角标 &nbsp;·&nbsp; 右侧待整理区集成顶部 5 图标操作胶囊、<code>+</code> 角标、自定义添加刷新栏与上下柔边渐隐</sub></p>
 
 | 胶囊操作 | 说明 |
 | :--- | :--- |
@@ -79,7 +79,7 @@
 <a name="installation"></a>
 <p align="center"><sub>05 &nbsp; / &nbsp; BUILT FOR MAC</sub></p>
 <h2 align="center">完全离线，轻盈克制</h2>
-<p align="center">零遥测、零联网、零轮询扫描、零第三方包依赖。<br>待机内存约 <code>47 MiB</code>，空闲 CPU <code>0.0%</code>。可选触控板手势仅在开启时动态加载，关闭即彻底释放。</p>
+<p align="center">完整覆盖 macOS 原生应用、Apple Silicon iPhone / iPad 应用、顶层菜单栏工具、Web 应用、软链接替身与任意外部路径。<br>零遥测、零联网、零轮询扫描、零第三方包依赖。<br>待机内存约 <code>47 MiB</code>，空闲 CPU <code>0.0%</code>。可选触控板手势仅在开启时动态加载，关闭即彻底释放。</p>
 
 <a name="technical"></a>
 
@@ -95,6 +95,15 @@
 > **ad-hoc 签名版本的首次打开说明**
 >
 > 发布包与本地构建均采用 ad-hoc 签名并开启 Hardened Runtime（不含 Developer ID 与 Apple 公证）。若 macOS Gatekeeper 阻止首次打开，请在「系统设置 → 隐私与安全性」中点击「仍要打开」，或右键 **OVIA.app → 打开**。
+
+</details>
+
+<details>
+<summary>全量应用发现、手动刷新与自定义外部应用</summary>
+
+- **与系统「应用程序」完全对齐**：完整扫描标准 macOS 应用、Apple Silicon 上的 iPhone / iPad 应用（`WrappedBundle` / `Wrapper/*.app`）、顶层菜单栏应用（`LSUIElement`）、多渠道用户子目录（`~/Applications`、Chrome / Safari Web Apps、Homebrew、Setapp 等）以及指向 `.app` 的符号链接与访达替身，按规范化真实路径与 Bundle ID 自动去重，仅过滤纯后台无界面守护进程（`LSBackgroundOnly`）与包内辅助组件。
+- **手动刷新应用列表（`⌘R`）**：支持在菜单栏右键、程序坞右键、整理模式工具区、顶部 **OVIA → 刷新应用列表**（`⌘R`）或 **设置 → 整理与预设** 一键重扫，实时增量同步新安装应用、自动清理已卸载失效条目并保持现有分页与文件夹顺序不乱，提供轻量非侵入式状态反馈。
+- **自定义添加与移出外部应用**：在 **设置 → 整理与预设** 或整理模式点击「添加应用」，可多选定位任意文件夹、开发构建目录或外接磁盘上的 `.app` 包（持久化保存在本地 `state.json` 并支持快照备份恢复）；随时可在设置列表或右键菜单点击「移出自定义列表」，仅从 OVIA 列表移除，绝不触碰磁盘原始 `.app` 文件。
 
 </details>
 
@@ -167,9 +176,9 @@ OVIA 严禁改写任何系统偏好或重启 Dock；设置窗口非激活时预�
 <br>
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
-    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.svg">
-    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="88" height="34">
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.png" type="image/png">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.png" type="image/png">
+    <img src="Docs/Assets/ovia-wordmark-black.png" alt="OVIA" width="88" height="34">
   </picture>
 </p>
 <p align="center"><sub>OVIA &nbsp; / &nbsp; APPLICATION LAUNCHER FOR MAC</sub></p>

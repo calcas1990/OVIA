@@ -106,7 +106,7 @@ extension Controller {
         }
     }
 
-    /// Dock context menu intentionally contains only two custom items.
+    /// Dock context menu provides quick access to Organize, Refresh Apps, and Settings.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         guard s != nil else { return nil }
         return dockMenu()
@@ -115,6 +115,7 @@ extension Controller {
     func dockMenu() -> NSMenu {
         let menu = NSMenu()
         item(menu, tr("Organize"), "organize", icon: .organize)
+        item(menu, tr("Refresh Apps"), "refreshApps", icon: .refresh)
         item(menu, tr("Settings"), "settings", icon: .settings)
         return menu
     }
@@ -123,6 +124,7 @@ extension Controller {
         let menu = NSMenu()
         item(menu, tr("Open or Hide OVIA"), "toggleActive", icon: .brandMark)
         item(menu, tr("Organize"), "organize", "e", icon: .organize)
+        item(menu, tr("Refresh Apps"), "refreshApps", "r", icon: .refresh)
         item(menu, tr("Settings"), "settings", ",", icon: .settings)
         menu.addItem(.separator())
         item(menu, tr("Quit OVIA"), "quit", "q", icon: .quit)
@@ -151,6 +153,8 @@ extension Controller {
         item(app, tr("Settings"), "settings", ",")
         app.addItem(.separator())
         item(app, tr("Organize"), "organize", "e")
+        item(app, tr("Add Applications"), "addCustomApps")
+        item(app, tr("Refresh Apps"), "refreshApps", "r")
         app.addItem(.separator())
         item(app, tr("Quit OVIA"), "quit", "q")
         submenu(bar, "OVIA", app)
@@ -178,6 +182,8 @@ extension Controller {
         switch key {
         case "toggleActive": toggleActiveMode()
         case "organize": organize(quick: s.prefs.launchMode == .quick)
+        case "refreshApps": s.refreshApps(showHUD: true)
+        case "addCustomApps": pickCustomApps()
         case "settings", "about": preferences(about: key == "about")
         case "quit": NSApp.terminate(nil)
         case "undo", "redo":

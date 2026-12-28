@@ -79,8 +79,49 @@ struct LibraryView: View {
             .padding(.leading, 88)
             .padding(.trailing, 18)
             .padding(.top, 13)
-            .padding(.bottom, 4)
+            .padding(.bottom, 2)
             .background(LibraryDragArea())
+
+            if let toolbarSession = organizerSession {
+                HStack(spacing: 8) {
+                    Button {
+                        toolbarSession.host?.pickCustomApps()
+                    } label: {
+                        HStack(spacing: 5) {
+                            OVIAIcon(.add, size: 13)
+                            Text(tr("Add Applications"))
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular, in: Capsule())
+
+                    Button {
+                        toolbarSession.refreshApps()
+                    } label: {
+                        HStack(spacing: 5) {
+                            OVIAIcon(toolbarSession.didJustRefreshApps ? .done : .refresh, size: 13)
+                                .foregroundStyle(toolbarSession.didJustRefreshApps ? Color.accentColor : Color.primary)
+                            Text(toolbarSession.didJustRefreshApps ? tr("App list refreshed") : tr("Refresh Apps"))
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular, in: Capsule())
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 2)
+            }
 
             // Pure icon grid of unorganized apps only.
             ScrollView(.vertical) {
@@ -155,6 +196,16 @@ struct LibraryView: View {
                 receiving = false
             }
             .onChange(of: ids) { _, current in selected.formIntersection(current) }
+            .contextMenu {
+                if let toolbarSession = organizerSession {
+                    Button(tr("Add Applications"), icon: .add) {
+                        toolbarSession.host?.pickCustomApps()
+                    }
+                    Button(tr("Refresh Apps"), icon: .refresh) {
+                        toolbarSession.refreshApps()
+                    }
+                }
+            }
         }
         .animation(reduced ? nil : .smooth(duration: 0.2), value: items.map(\.id))
     }
@@ -244,6 +295,33 @@ struct LibraryView: View {
         }
         .accessibilityElement(children: quickOrganize ? .contain : .ignore)
         .accessibilityLabel(name(app))
+        .contextMenu {
+            if !layout.locked {
+                Button(tr("Add"), icon: .add) {
+                    add(payloadIDs)
+                    selected.subtract(payloadIDs)
+                }
+            }
+            Button(tr("Show in Finder"), icon: .show) {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
+            }
+            if let toolbarSession = organizerSession {
+                if toolbarSession.isCustomApp(app) {
+                    Divider()
+                    Button(tr("Remove from Custom Apps"), icon: .delete) {
+                        toolbarSession.removeCustomApp(id: app.id)
+                        selected.remove(app.id)
+                    }
+                }
+                Divider()
+                Button(tr("Add Applications"), icon: .add) {
+                    toolbarSession.host?.pickCustomApps()
+                }
+                Button(tr("Refresh Apps"), icon: .refresh) {
+                    toolbarSession.refreshApps()
+                }
+            }
+        }
     }
 
     private func select(_ id: UUID, ids: [UUID], flags: NSEvent.ModifierFlags) {

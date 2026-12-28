@@ -257,7 +257,7 @@ extension Controller {
                     self.s.history = items
                     self.s.state = snapshot
                     self.s.saveNow()
-                    self.s.index.start(roots: self.s.prefs.roots)
+                    self.s.index.start(roots: self.s.prefs.roots, customApps: self.s.prefs.customApps)
                     self.closeSurfaces()
                     if self.s.editing { self.resume() } else { self.show(self.s.prefs.launchMode) }
                 }
@@ -286,7 +286,7 @@ extension Controller {
               confirm(tr("Reset OVIA? A backup will be kept."), confirmTitle: tr("Restore Factory Settings")) else { return }
         checkpointAsync()
         s.state = Workspace()
-        s.index.start(roots: [])
+        s.index.start(roots: [], customApps: [])
         s.resetNavigation()
     }
 
@@ -297,7 +297,24 @@ extension Controller {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard AppDiscovery.permitted(url) else { inform(tr("Select an applications folder outside project directories.")); return }
         if !s.prefs.roots.contains(url) { s.state.preferences.roots.append(url) }
-        s.index.start(roots: s.prefs.roots)
+        s.index.start(roots: s.prefs.roots, customApps: s.prefs.customApps)
+    }
+
+    func pickCustomApps() {
+        let panel = NSOpenPanel()
+        panel.title = tr("Add Applications")
+        panel.prompt = tr("Add")
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.resolvesAliases = true
+        transitioning = true
+        defer { transitioning = false }
+        NSApp.activate()
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        s.addCustomApps(panel.urls)
     }
 
     var portable: LayoutStore<PresetFile> {

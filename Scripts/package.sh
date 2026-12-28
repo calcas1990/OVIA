@@ -12,7 +12,7 @@ else
 fi
 test ! -e "$src/Contents/PlugIns"
 test "$(plutil -extract CFBundleShortVersionString raw "$src/Contents/Info.plist")" = 1.0.0
-test "$(plutil -extract CFBundleVersion raw "$src/Contents/Info.plist")" = 7
+test "$(plutil -extract CFBundleVersion raw "$src/Contents/Info.plist")" = 8
 test "$(plutil -extract CFBundleIdentifier raw "$src/Contents/Info.plist")" = local.ovia.OVIA
 test "$(plutil -extract CFBundleIconFile raw "$src/Contents/Info.plist")" = OVIA.icns
 test "$(lipo -archs "$src/Contents/MacOS/OVIA")" = arm64

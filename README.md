@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
-    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.svg">
-    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="160" height="61">
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.png" type="image/png">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.png" type="image/png">
+    <img src="Docs/Assets/ovia-wordmark-black.png" alt="OVIA" width="160" height="61">
   </picture>
 </p>
 
@@ -45,17 +45,17 @@
 <p align="center">Open OVIA and start typing right away — no extra click required. Press <code>Esc</code> once to clear your query, twice to dismiss.<br>Hold a dragged app or folder at the left or right edge to turn continuously across multiple pages, or roll the mouse wheel / swipe two fingers mid-drag to flip pages on the spot.</p>
 
 <p align="center"><img src="Docs/Assets/readme/folder-open.webp" alt="OVIA Folder Group View" width="88%"></p>
-<p align="center"><sub>NATIVE FOLDERS &nbsp; / &nbsp; Hysteresis-locked hover grouping, inline renaming, seamless drag-out, 2&rarr;1 automatic dissolve, full <code>⌘Z</code> undo</sub></p>
+<p align="center"><sub>NATIVE FOLDERS &nbsp; / &nbsp; Viewport-centered expansion across Window &amp; Full Screen, hysteresis-locked grouping, inline renaming, seamless drag-out, 2&rarr;1 dissolve, full <code>⌘Z</code> undo</sub></p>
 
 <br><br>
 
 <a name="organize"></a>
 <p align="center"><sub>03 &nbsp; / &nbsp; DUAL-WINDOW ORGANIZE MODE</sub></p>
 <h2 align="center">Two windows, effortless curation</h2>
-<p align="center">Press <code>⌘E</code> to open a dedicated dual-window workspace. Your live finished layout stays on the left (with a persistent trailing blank page reachable via scroll wheel);<br>every unplaced app waits on the right alongside the 5-icon glass toolbar capsule — strictly mutually exclusive, including apps inside folders.<br>Click monochrome <code>+</code> / <code>-</code> corner badges for instant placement or drag freely across windows, and commit only when you click the checkmark.</p>
+<p align="center">Press <code>⌘E</code> to open a dedicated dual-window workspace. Your live finished layout stays on the left (with a persistent trailing blank page reachable via scroll wheel);<br>every unplaced app waits on the right alongside the 5-icon glass toolbar capsule and quick <strong>Add Applications</strong> / <strong>Refresh Apps</strong> pills — strictly mutually exclusive, including apps inside folders.<br>Click monochrome <code>+</code> / <code>-</code> corner badges for instant placement or drag freely across windows, and commit only when you click the checkmark.</p>
 
 <img src="Docs/Assets/readme/organize-mode.webp" alt="OVIA Dual-Window Organize Mode" width="100%">
-<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; Left finished canvas with <code>-</code> badges &nbsp;·&nbsp; Right Unorganized library with 5-icon toolbar capsule, <code>+</code> badges &amp; soft fade masks</sub></p>
+<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; Left finished canvas with <code>-</code> badges &nbsp;·&nbsp; Right Unorganized library with 5-icon toolbar capsule, <code>+</code> badges, custom app tools &amp; soft fade masks</sub></p>
 
 | Capsule Action | Behavior |
 | :--- | :--- |
@@ -79,7 +79,7 @@
 <a name="installation"></a>
 <p align="center"><sub>05 &nbsp; / &nbsp; BUILT FOR MAC</sub></p>
 <h2 align="center">Offline, lightweight, yours</h2>
-<p align="center">Zero telemetry. Zero network requests. Zero polling loops. Zero third-party packages.<br>Idle memory stays around <code>47 MiB</code> with <code>0.0%</code> CPU. Optional multitouch support loads only when enabled and fully releases when turned off.</p>
+<p align="center">Complete discovery across macOS apps, Apple Silicon iPhone &amp; iPad apps, menu bar utilities, web apps, symlinks, and external drives.<br>Zero telemetry. Zero network requests. Zero polling loops. Zero third-party packages.<br>Idle memory stays around <code>47 MiB</code> with <code>0.0%</code> CPU. Optional multitouch support loads only when enabled and fully releases when turned off.</p>
 
 <a name="technical"></a>
 
@@ -95,6 +95,15 @@ Requires an **Apple Silicon (`arm64`)** Mac running **macOS 26 or macOS 27**.
 > **First launch for ad-hoc signed builds**
 >
 > Release builds use ad-hoc signing with Hardened Runtime enabled (no Developer ID or Apple notarization). If macOS Gatekeeper blocks the first launch, open **System Settings → Privacy &amp; Security** and click **Open Anyway**, or right-click **OVIA.app → Open**.
+
+</details>
+
+<details>
+<summary>App discovery, manual refresh &amp; custom external apps</summary>
+
+- **Full parity with macOS Applications**: natively indexes standard macOS bundles, Apple Silicon iPhone &amp; iPad apps (`WrappedBundle` / `Wrapper/*.app`), top-level menu bar utilities (`LSUIElement`), nested user directories (`~/Applications`, Chrome / Safari Web Apps, Homebrew, Setapp), POSIX symlinks, and Finder Aliases — deduplicating automatically by canonical path and Bundle ID while filtering only pure headless daemons (`LSBackgroundOnly`) and nested helpers.
+- **Manual Refresh (`⌘R`)**: trigger **Refresh Apps** anytime from the menu bar icon, Dock menu, Organize Mode library bar, **OVIA → Refresh Apps** (`⌘R`), or **Settings → Organize &amp; Presets** to incrementally sync newly installed apps and prune uninstalled entries with lightweight non-intrusive feedback while preserving your pages and folders intact.
+- **Custom External Apps**: click **Add Applications** in **Settings → Organize &amp; Presets** or Organize Mode to select `.app` bundles from any folder, developer build output, or external drive (persisted locally in `state.json` and included in snapshot backups). Use **Remove from Custom Apps** in Settings or the context menu at any time — OVIA removes only its catalog reference and never touches the `.app` file on disk.
 
 </details>
 
@@ -167,9 +176,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. Adding a language takes t
 <br>
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.svg">
-    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.svg">
-    <img src="Docs/Assets/ovia-wordmark-black.svg" alt="OVIA" width="88" height="34">
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Assets/ovia-wordmark-white.png" type="image/png">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Assets/ovia-wordmark-black.png" type="image/png">
+    <img src="Docs/Assets/ovia-wordmark-black.png" alt="OVIA" width="88" height="34">
   </picture>
 </p>
 <p align="center"><sub>OVIA &nbsp; / &nbsp; APPLICATION LAUNCHER FOR MAC</sub></p>

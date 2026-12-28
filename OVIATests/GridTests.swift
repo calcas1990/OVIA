@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import OVIA
 
@@ -296,5 +297,64 @@ final class GridTests: XCTestCase {
         let compactTotalBottom = compactGridBottom + compactBlock.dotsTopGap + compactBlock.dotsHeight
         XCTAssertLessThanOrEqual(compactBlock.gridMetrics.width * CGFloat(compactBlock.gridMetrics.columns), compactBlock.contentWidth + 0.5)
         XCTAssertLessThan(compactTotalBottom, 900)
+    }
+
+    func testExpandedFolderCardCentersInFullScreenAndWindowViewports() {
+        // 1. Full Screen viewports across laptop, 1440p, ultrawide 3440x1440, and 4K/5K displays
+        let fullScreenSizes: [(CGSize, CGFloat)] = [
+            (CGSize(width: 1440, height: 900), 0),
+            (CGSize(width: 1728, height: 1117), 38),
+            (CGSize(width: 2560, height: 1440), 0),
+            (CGSize(width: 3440, height: 1440), 0),
+            (CGSize(width: 3840, height: 2160), 0),
+        ]
+        for (screenSize, safeTop) in fullScreenSizes {
+            let block = FullScreenBlockMetrics.compute(
+                screenSize: screenSize,
+                safeTop: safeTop,
+                layout: Layout(columns: 7, rows: 5),
+                showNames: true,
+                fontSize: 13,
+                showDots: true
+            )
+            let searchBottom = block.searchTop + block.searchHeight
+            let gridTopOffset = searchBottom + block.searchToGridGap
+            let gridAreaSize = CGSize(width: screenSize.width, height: screenSize.height - gridTopOffset)
+            let geo = LauncherGrid<EmptyView, EmptyView>.folderCardGeometry(
+                gridAreaSize: gridAreaSize,
+                horizontalInset: block.horizontalInset,
+                fullScreen: true,
+                viewportHeight: screenSize.height,
+                gridTopOffset: gridTopOffset
+            )
+            let globalCardCenterY = gridTopOffset + geo.gridAreaSize.height * 0.5 + geo.verticalShift
+            XCTAssertEqual(globalCardCenterY, screenSize.height * 0.5, accuracy: 1.5,
+                           "Expanded folder card must be centered vertically in Full Screen \(screenSize)")
+            let globalCardTop = globalCardCenterY - geo.height * 0.5
+            XCTAssertGreaterThan(globalCardTop, searchBottom + 12,
+                                 "Centered folder card must never collide with the search capsule on \(screenSize)")
+        }
+
+        // 2. Window mode viewports from minimum size up to large window
+        let minWin = GridMetrics.minimumWindowSize(columns: 6, rows: 4, showNames: true, fontSize: 13)
+        for winSize in [minWin, CGSize(width: 960, height: 680), CGSize(width: 1280, height: 860)] {
+            let insets = GridInsets.window(for: winSize)
+            let searchBottom = insets.searchTop + 48
+            let gridTopOffset = searchBottom + insets.topGap
+            let gridAreaSize = CGSize(width: winSize.width, height: winSize.height - gridTopOffset)
+            let geo = LauncherGrid<EmptyView, EmptyView>.folderCardGeometry(
+                gridAreaSize: gridAreaSize,
+                horizontalInset: insets.horizontal,
+                fullScreen: false,
+                viewportHeight: winSize.height,
+                gridTopOffset: gridTopOffset
+            )
+            let globalCardCenterY = gridTopOffset + geo.gridAreaSize.height * 0.5 + geo.verticalShift
+            XCTAssertEqual(globalCardCenterY, winSize.height * 0.5, accuracy: 1.5,
+                           "Expanded folder card must be centered vertically in Window Mode \(winSize)")
+            let globalCardTop = globalCardCenterY - geo.height * 0.5
+            XCTAssertGreaterThanOrEqual(globalCardTop, searchBottom + 6,
+                                        "Centered folder card must stay below search bar in Window Mode \(winSize)")
+        }
     }
 }
