@@ -391,10 +391,16 @@ private struct ShortcutsSettingsTab: View {
         .onAppear {
             inputMonitoringGranted = TrackpadGestureEngine.hasInputMonitoringPermission
             conflicts = TrackpadGestureEngine.currentSystemConflicts()
+            if !host.registrar.conflicts.isEmpty && !host.registrar.isPaused {
+                host.registrar.apply(s.prefs.shortcuts)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             inputMonitoringGranted = TrackpadGestureEngine.hasInputMonitoringPermission
             conflicts = TrackpadGestureEngine.currentSystemConflicts()
+            if !host.registrar.conflicts.isEmpty && !host.registrar.isPaused {
+                host.registrar.apply(s.prefs.shortcuts)
+            }
         }
     }
 

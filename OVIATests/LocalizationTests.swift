@@ -59,6 +59,14 @@ final class LocalizationTests: XCTestCase {
         XCTAssertTrue(enKeySet.contains("App list refreshed"))
         XCTAssertTrue(enKeySet.contains("Custom Apps"))
         XCTAssertTrue(enKeySet.contains("Remove from Custom Apps"))
+        for shortcutKey in [
+            "Space", "Return", "Tab", "Double-Tap %@", "Double-tap modifier",
+            "Quick presets", "Press shortcut keys", "Recording — press keys or Esc to stop",
+            "Click to record a new shortcut", "Not set", "Include ⌘, ⌃, or ⌥, or press F1–F19.",
+            "Already assigned to \"%@\".", "In use by macOS or another app"
+        ] {
+            XCTAssertTrue(enKeySet.contains(shortcutKey), "Missing shortcut key '\(shortcutKey)' in en.lproj")
+        }
         XCTAssertFalse(enKeySet.contains("Five-finger pinch to open / spread to dismiss"))
 
         for code in supportedCodes {
@@ -148,6 +156,12 @@ final class LocalizationTests: XCTestCase {
             let customMeasured = customHost.sizeThatFits(in: CGSize(width: availW, height: 120))
             XCTAssertLessThanOrEqual(customMeasured.width, availW + 1, "Custom Apps grid overflow in \(code)")
             XCTAssertLessThanOrEqual(customMeasured.height, 90, "Custom Apps grid height overflow in \(code)")
+
+            let optSpaceLabel = Shortcut.optionSpace.label
+            let doubleOptLabel = Shortcut.doubleTap(.option).label
+            XCTAssertTrue(optSpaceLabel.contains("⌥"), "Missing ⌥ in \(optSpaceLabel) (\(code))")
+            XCTAssertTrue(doubleOptLabel.contains("⌥"), "Missing ⌥ in \(doubleOptLabel) (\(code))")
+            XCTAssertEqual(Shortcut.bareF4.label, "F4")
         }
     }
 

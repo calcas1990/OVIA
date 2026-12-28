@@ -67,9 +67,9 @@
 
 <br><br>
 
-<p align="center"><sub>04 &nbsp; / &nbsp; GESTURES &amp; PERSONALIZATION</sub></p>
-<h2 align="center">细腻手势，如系统原生</h2>
-<p align="center">可选开启「App（捏拢拇指和其他三指）」触控板手势，兼容 3 / 4 / 5 指径向聚拢唤起与跟手张开收起（触点数变化自动重置基线防误触），<br>配备纯矢量双栏微动效预览卡与只读系统冲突检测。自定义背景材质滑块从真正通透的 <code>0%</code> 平滑过渡到 <code>100%</code>，<br>搭配节流去重历史备份及 8 国语言实时无缝切换。</p>
+<p align="center"><sub>04 &nbsp; / &nbsp; SHORTCUTS, GESTURES &amp; PERSONALIZATION</sub></p>
+<h2 align="center">细腻手势，顺手直达</h2>
+<p align="center">全新原生按键直录器支持直接按下键盘录入全局唤起与预设切换快捷键——涵盖 <code>⌥ + Space</code> 等单修饰键组合、裸按 <code>F1–F19</code>（如经典启动台键位 <code>F4</code>）、<br>全组合多修饰键以及<strong>双击修饰键</strong>（双击 <code>⌥</code> / <code>⌘</code> / <code>⌃</code> / <code>⇧</code>），配备防误触状态机与非侵入式冲突占用提示。<br>可选开启「App（捏拢拇指和其他三指）」触控板手势（兼容 3 / 4 / 5 指聚拢与张开），搭配 <code>0%–100%</code> 通透度调节、历史快照及 8 国语言实时切换。</p>
 
 <p align="center"><img src="Docs/Assets/readme/settings-gesture-light.webp" alt="OVIA 触控板双栏预览卡 浅色" width="49%"> <img src="Docs/Assets/readme/settings-appearance-dark.webp" alt="OVIA 自定义遮罩不透明度 深色" width="49%"></p>
 <p align="center"><sub>SHORTCUTS &nbsp; 纯矢量双栏微动效预览与只读防冲突检测 &nbsp; / &nbsp; APPEARANCE &nbsp; 自定义 0%–100% 通透度实时调节</sub></p>
@@ -104,6 +104,21 @@
 - **与系统「应用程序」完全对齐**：完整扫描标准 macOS 应用、Apple Silicon 上的 iPhone / iPad 应用（`WrappedBundle` / `Wrapper/*.app`）、顶层菜单栏应用（`LSUIElement`）、多渠道用户子目录（`~/Applications`、Chrome / Safari Web Apps、Homebrew、Setapp 等）以及指向 `.app` 的符号链接与访达替身，按规范化真实路径与 Bundle ID 自动去重，仅过滤纯后台无界面守护进程（`LSBackgroundOnly`）与包内辅助组件。
 - **手动刷新应用列表（`⌘R`）**：支持在菜单栏右键、程序坞右键、整理模式工具区、顶部 **OVIA → 刷新应用列表**（`⌘R`）或 **设置 → 整理与预设** 一键重扫，实时增量同步新安装应用、自动清理已卸载失效条目并保持现有分页与文件夹顺序不乱，提供轻量非侵入式状态反馈。
 - **自定义添加与移出外部应用**：在 **设置 → 整理与预设** 或整理模式点击「添加应用」，可多选定位任意文件夹、开发构建目录或外接磁盘上的 `.app` 包（持久化保存在本地 `state.json` 并支持快照备份恢复）；随时可在设置列表或右键菜单点击「移出自定义列表」，仅从 OVIA 列表移除，绝不触碰磁盘原始 `.app` 文件。
+
+</details>
+
+<details>
+<summary>全局快捷键直录、单功能键与双击修饰键</summary>
+
+在「设置 → 唤起」中，可为「唤起 / 收起 OVIA」及任意布局预设绑定全局快捷键：
+
+- **直接按下键盘录制**：打开录制弹窗自动聚焦录制框，直接按下组合键即可实时生成精致按键胶囊（录制期间自动暂停 OVIA 全局热键监听防止误触发，关闭或保存时严格对称恢复；按 `Esc` 退出录制），同时提供 `⌥ + 空格`、`F4`、`双击 ⌥` 常用预设与一键清除。
+- **支持四大类触发方式**：
+  - **单修饰键 + 安全键**：完整支持单独 `⌥`、`⌃`、`⌘` 搭配 `Space`（`⌥ + Space`、`⌃ + Space`、`⌘ + Space`）、`Tab`、`Return`、方向键、`F1–F19`，以及 `⌃` / `⌘` 搭配字母或数字键；严格拦截裸单键普通字符与裸 `⌥` / `⇧` + 字符，防止劫持日常打字与特殊符号输入。
+  - **无修饰键单功能键**：支持裸按 `F1–F19`（含经典 Mac 启动台键位 `F4`）一键直呼。
+  - **多修饰键全组合**：支持全部 2–4 个修饰键组合（`⌃⌥`、`⌃⇧`、`⌥⌘`、`⌃⌘`、`⌥⇧`、`⇧⌘`、`⌃⌥⇧`、`⌃⇧⌘`、`⌥⇧⌘`、`⌃⌥⌘`、`⌃⌥⇧⌘`）搭配任意按键。
+  - **双击修饰键唤起**：支持双击 `⌥`、双击 `⌘`、双击 `⌃`、双击 `⇧`（两次敲击间隔 &le; `0.32s`、单次按压 &le; `0.28s` 长按自动取消，期间夹杂任何其他修饰键、普通按键或鼠标点击立即中止清零；基于公开 `NSEvent` `flagsChanged` 监听，不索取辅助功能权限、零 TCC 弹窗）。
+- **冲突检测与向后兼容**：自动拦截同应用重复槽位绑定，当底层系统热键被占用（如聚焦搜索 `⌘ + Space`）时给出温和本地化提示；100% 无缝兼容旧版 `state.json` 与历史备份快照。
 
 </details>
 

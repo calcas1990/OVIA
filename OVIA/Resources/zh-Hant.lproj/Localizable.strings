@@ -248,3 +248,16 @@
 "App list refreshed" = "已重新整理應用程式列表";
 "Custom Apps" = "自訂應用程式";
 "Remove from Custom Apps" = "移出自訂列表";
+"Space" = "空白鍵";
+"Return" = "Return";
+"Tab" = "Tab";
+"Double-Tap %@" = "連按兩下 %@";
+"Double-tap modifier" = "連按兩下修飾鍵";
+"Quick presets" = "常用預設";
+"Press shortcut keys" = "直接按下快速鍵";
+"Recording — press keys or Esc to stop" = "正在錄製，請直接按鍵（按 Esc 結束錄製）";
+"Click to record a new shortcut" = "點按上方區域重新錄製";
+"Not set" = "未設定";
+"Include ⌘, ⌃, or ⌥, or press F1–F19." = "請搭配 ⌘、⌃ 或 ⌥ 修飾鍵，或直接按 F1–F19。";
+"Already assigned to \"%@\"." = "已指派給「%@」。";
+"In use by macOS or another app" = "正被系統或其他應用程式佔用";

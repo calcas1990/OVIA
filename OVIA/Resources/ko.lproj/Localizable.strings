@@ -248,3 +248,16 @@
 "App list refreshed" = "앱 목록을 새로 고쳤습니다";
 "Custom Apps" = "사용자 지정 앱";
 "Remove from Custom Apps" = "사용자 지정 목록에서 제거";
+"Space" = "스페이스";
+"Return" = "Return";
+"Tab" = "Tab";
+"Double-Tap %@" = "%@ 두 번 탭";
+"Double-tap modifier" = "보조 키 두 번 탭";
+"Quick presets" = "자주 쓰는 단축키";
+"Press shortcut keys" = "단축키를 누르세요";
+"Recording — press keys or Esc to stop" = "입력 대기 중 (Esc로 종료)";
+"Click to record a new shortcut" = "클릭하여 새 단축키 기록";
+"Not set" = "설정 안 됨";
+"Include ⌘, ⌃, or ⌥, or press F1–F19." = "⌘, ⌃, ⌥ 키와 함께 누르거나 F1–F19를 누르세요.";
+"Already assigned to \"%@\"." = "이미 '%@'에 할당되어 있습니다.";
+"In use by macOS or another app" = "macOS 또는 다른 앱에서 사용 중";

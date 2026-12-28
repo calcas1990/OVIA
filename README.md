@@ -67,9 +67,9 @@
 
 <br><br>
 
-<p align="center"><sub>04 &nbsp; / &nbsp; GESTURES &amp; PERSONALIZATION</sub></p>
+<p align="center"><sub>04 &nbsp; / &nbsp; SHORTCUTS, GESTURES &amp; PERSONALIZATION</sub></p>
 <h2 align="center">Made to feel built in</h2>
-<p align="center">Enable the optional <strong>Apps</strong> trackpad gesture for 3-, 4-, and 5-finger radial pinch-to-open and interactive spread-to-close<br>— complete with baseline reset across finger-count transitions, a pure vector preview card, and strictly read-only system conflict detection.<br>Tune custom transparency from true <code>0%</code> clear glass to <code>100%</code>, manage throttled backups, and switch seamlessly across 8 languages in real time.</p>
+<p align="center">Record global shortcuts directly from your keyboard — including single-modifier combos like <code>⌥ + Space</code>, bare function keys <code>F1–F19</code> (such as classic <code>F4</code>),<br>multi-modifier chords, and <strong>Double-Tap Modifier</strong> triggers (<code>⌥</code> / <code>⌘</code> / <code>⌃</code> / <code>⇧</code>) with conflict &amp; system occupancy hints.<br>Enable the optional <strong>Apps</strong> trackpad gesture for 3-, 4-, and 5-finger radial pinch-to-open and interactive spread-to-close,<br>tune custom transparency from true <code>0%</code> clear glass to <code>100%</code>, and switch seamlessly across 8 languages in real time.</p>
 
 <p align="center"><img src="Docs/Assets/readme/settings-gesture-light.webp" alt="OVIA Trackpad Gesture Preview Card Light" width="49%"> <img src="Docs/Assets/readme/settings-appearance-dark.webp" alt="OVIA Custom Material Opacity Dark" width="49%"></p>
 <p align="center"><sub>SHORTCUTS &nbsp; Pure vector dual-pane gesture preview &amp; read-only conflict check &nbsp; / &nbsp; APPEARANCE &nbsp; Custom 0%–100% clear-glass tint opacity</sub></p>
@@ -104,6 +104,21 @@ Requires an **Apple Silicon (`arm64`)** Mac running **macOS 26 or macOS 27**.
 - **Full parity with macOS Applications**: natively indexes standard macOS bundles, Apple Silicon iPhone &amp; iPad apps (`WrappedBundle` / `Wrapper/*.app`), top-level menu bar utilities (`LSUIElement`), nested user directories (`~/Applications`, Chrome / Safari Web Apps, Homebrew, Setapp), POSIX symlinks, and Finder Aliases — deduplicating automatically by canonical path and Bundle ID while filtering only pure headless daemons (`LSBackgroundOnly`) and nested helpers.
 - **Manual Refresh (`⌘R`)**: trigger **Refresh Apps** anytime from the menu bar icon, Dock menu, Organize Mode library bar, **OVIA → Refresh Apps** (`⌘R`), or **Settings → Organize &amp; Presets** to incrementally sync newly installed apps and prune uninstalled entries with lightweight non-intrusive feedback while preserving your pages and folders intact.
 - **Custom External Apps**: click **Add Applications** in **Settings → Organize &amp; Presets** or Organize Mode to select `.app` bundles from any folder, developer build output, or external drive (persisted locally in `state.json` and included in snapshot backups). Use **Remove from Custom Apps** in Settings or the context menu at any time — OVIA removes only its catalog reference and never touches the `.app` file on disk.
+
+</details>
+
+<details>
+<summary>Global shortcuts, bare function keys &amp; Double-Tap Modifiers</summary>
+
+Open **Settings → Shortcuts** to assign triggers for **Toggle OVIA** or any individual layout preset via the direct keyboard recorder:
+
+- **Direct Keyboard Recorder**: click any shortcut button and press your keys directly to capture keycap pills (active OVIA hotkeys pause automatically while recording and restore symmetrically on close; press `Esc` to stop recording), or pick one-click presets (`⌥ + Space`, `F4`, `Double-Tap ⌥`).
+- **Four Trigger Families**:
+  - **Single modifier + safe key**: `⌥ + Space`, `⌃ + Space`, `⌘ + Space`, `Tab`, `Return`, arrow keys, `F1–F19`, and `⌃` / `⌘` with letters or digits (bare character keys and bare `⌥` / `⇧` + character keys are blocked to protect everyday typing).
+  - **Bare function keys**: `F1–F19` with zero modifiers — including classic Mac Launchpad `F4`.
+  - **Multi-modifier chords**: all 2–4 modifier combinations (`⌃⌥`, `⌃⇧`, `⌥⌘`, `⌃⌘`, `⌥⇧`, `⇧⌘`, `⌃⌥⇧`, `⌃⇧⌘`, `⌥⇧⌘`, `⌃⌥⌘`, `⌃⌥⇧⌘`) with any supported key.
+  - **Double-Tap Modifier**: double-tap `⌥`, `⌘`, `⌃`, or `⇧` (tap interval &le; `0.32s`, single press &le; `0.28s`, immediately cancelled by any intervening key press, modifier chord, or mouse click; uses standard `NSEvent` `flagsChanged` monitoring with zero Accessibility / TCC permission prompts).
+- **Conflict &amp; Occupancy Hints**: prevents duplicate in-app slot assignments and displays a non-intrusive hint when a hotkey (such as Spotlight `⌘ + Space`) is currently occupied by macOS or another app.
 
 </details>
 

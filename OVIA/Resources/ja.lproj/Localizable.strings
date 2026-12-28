@@ -248,3 +248,16 @@
 "App list refreshed" = "アプリ一覧を更新しました";
 "Custom Apps" = "カスタムアプリ";
 "Remove from Custom Apps" = "カスタム一覧から外す";
+"Space" = "スペース";
+"Return" = "Return";
+"Tab" = "Tab";
+"Double-Tap %@" = "%@ 2回押し";
+"Double-tap modifier" = "修飾キーの2回押し";
+"Quick presets" = "よく使う設定";
+"Press shortcut keys" = "キーを押して入力";
+"Recording — press keys or Esc to stop" = "入力待機中（Esc で終了）";
+"Click to record a new shortcut" = "クリックして新しいショートカットを入力";
+"Not set" = "未設定";
+"Include ⌘, ⌃, or ⌥, or press F1–F19." = "⌘ / ⌃ / ⌥ と組み合わせるか、F1–F19 を押してください。";
+"Already assigned to \"%@\"." = "すでに「%@」に割り当てられています。";
+"In use by macOS or another app" = "macOS または他のアプリで使用中";

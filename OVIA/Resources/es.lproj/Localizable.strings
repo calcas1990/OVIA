@@ -248,3 +248,16 @@
 "App list refreshed" = "Lista de apps actualizada";
 "Custom Apps" = "Apps personalizadas";
 "Remove from Custom Apps" = "Quitar de la lista personalizada";
+"Space" = "Espacio";
+"Return" = "Intro";
+"Tab" = "Tab";
+"Double-Tap %@" = "Doble %@";
+"Double-tap modifier" = "Doble toque de tecla";
+"Quick presets" = "Ajustes rápidos";
+"Press shortcut keys" = "Pulsa el atajo";
+"Recording — press keys or Esc to stop" = "Grabando — Esc para salir";
+"Click to record a new shortcut" = "Haz clic para grabar otro atajo";
+"Not set" = "Sin definir";
+"Include ⌘, ⌃, or ⌥, or press F1–F19." = "Combina con ⌘, ⌃ u ⌥, o pulsa F1–F19.";
+"Already assigned to \"%@\"." = "Ya asignado a «%@».";
+"In use by macOS or another app" = "En uso por macOS u otra app";
