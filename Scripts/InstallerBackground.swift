@@ -40,7 +40,7 @@ for scale in [1, 2] {
     arrow.line(to: NSPoint(x: 393, y: 247))
     ink(0.5).setStroke()
     arrow.stroke()
-    text("将 OVIA 拖入应用程序文件夹", y: 100, pt: 14, gray: 0.26, spacing: 0.35)
+    text("Drag OVIA to Applications", y: 100, pt: 14, gray: 0.26, spacing: 0.28)
     text("VERSION 1.0.0 · APPLE SILICON", y: 64, pt: 10.5, gray: 0.43, spacing: 1.4)
     NSGraphicsContext.restoreGraphicsState()
     try pixels.tiffRepresentation!.write(to: output.appendingPathComponent("paper-\(scale).tiff"))

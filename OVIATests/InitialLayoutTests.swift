@@ -90,4 +90,46 @@ extension InitialLayoutTests {
         state.reconcile([app], reset: true)
         XCTAssertEqual(state, draft)
     }
+
+    func testPutBackOrderingSystemFirstThenThirdParty() {
+        let thirdB = AppRecord(path: "/Applications/Zebra.app", name: "Zebra", bundleID: "com.third.zebra", system: false)
+        let thirdA = AppRecord(path: "/Applications/Alpha.app", name: "Alpha", bundleID: "com.third.alpha", system: false)
+        let sysUtil = AppRecord(path: "/System/Applications/Utilities/Terminal.app", name: "Terminal", bundleID: "com.apple.Terminal", system: true)
+        let safari = AppRecord(path: "/Applications/Safari.app", name: "Safari", bundleID: "com.apple.Safari", system: true)
+        let appStore = AppRecord(path: "/System/Applications/App Store.app", name: "App Store", bundleID: "com.apple.AppStore", system: true)
+        let iWork = AppRecord(path: "/Applications/Pages.app", name: "Pages", bundleID: "com.apple.iWork.Pages", system: false)
+
+        let ordered = InitialLayout.orderedForPutBack([thirdB, sysUtil, thirdA, iWork, safari, appStore, safari])
+        XCTAssertEqual(ordered.map(\.id), [appStore.id, safari.id, iWork.id, sysUtil.id, thirdA.id, thirdB.id])
+    }
+
+    @MainActor func testPutAllBackFromLibraryPreservesExistingAndSupportsUndo() async throws {
+        let root = TestPaths.unique("PutAllBack")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let s = Session(directory: root)
+        s.start()
+        for _ in 0..<100 where !s.index.ready { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(s.index.ready)
+        let available = s.index.records.values.filter { $0.available && !$0.filtered }
+        let expectedOrder = InitialLayout.orderedForPutBack(Array(available), aliases: s.aliases).map(\.id)
+        XCTAssertGreaterThan(expectedOrder.count, 5)
+
+        // Start empty draft and put all back -> system first, third-party after
+        s.state.begin(quick: false, empty: true)
+        XCTAssertTrue(s.hasUnorganizedApps)
+        s.putAllBackFromLibrary()
+        XCTAssertFalse(s.hasUnorganizedApps)
+        XCTAssertEqual(s.layout.appIDs, expectedOrder)
+        // Undo restores empty draft
+        s.undo(redo: false)
+        XCTAssertTrue(s.layout.appIDs.isEmpty)
+        XCTAssertTrue(s.hasUnorganizedApps)
+        // Partially populated draft preserves existing item without duplicates
+        let kept = expectedOrder.last!
+        s.add([kept])
+        s.putAllBackFromLibrary()
+        XCTAssertEqual(s.layout.appIDs.first, kept)
+        XCTAssertEqual(s.layout.appIDs.dropFirst(), ArraySlice(expectedOrder.dropLast()))
+        XCTAssertEqual(Set(s.layout.appIDs).count, expectedOrder.count)
+    }
 }

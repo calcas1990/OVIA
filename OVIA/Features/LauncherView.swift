@@ -143,19 +143,28 @@ struct LauncherView: View {
         let side = s.geometry.side.dockSide
         let shape = QuickPanelShape(edge: side, tip: s.geometry.tip)
         let arrowPad = QuickPanelPositioner.arrowHeight
-        return grid(full: false)
-            .padding(.horizontal, 30)
-            .padding(.vertical, 28)
-            .padding(.bottom, side == .bottom ? arrowPad : 0)
-            .padding(.leading, side == .left ? arrowPad : 0)
-            .padding(.trailing, side == .right ? arrowPad : 0)
-            .background {
-                if opaque {
-                    shape.fill(Color(nsColor: .windowBackgroundColor))
-                } else {
-                    Color.clear.glassEffect(.regular, in: shape)
+        return ZStack {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if p.quickOutside { host.dismiss() }
                 }
-            }
+            grid(full: false)
+                .padding(.horizontal, 30)
+                .padding(.vertical, 28)
+                .padding(.bottom, side == .bottom ? arrowPad : 0)
+                .padding(.leading, side == .left ? arrowPad : 0)
+                .padding(.trailing, side == .right ? arrowPad : 0)
+                .background {
+                    if opaque {
+                        shape.fill(Color(nsColor: .windowBackgroundColor))
+                    } else {
+                        Color.clear.glassEffect(.regular, in: shape)
+                    }
+                }
+                .contentShape(shape)
+                .padding(QuickPanelPositioner.haloInset)
+        }
     }
 
     /// Clean, symmetric header: search capsule is locked strictly to the window geometric center.
@@ -197,6 +206,15 @@ struct LauncherView: View {
                 Spacer(minLength: 0)
                 GlassEffectContainer(spacing: 0) {
                     HStack(spacing: 12) {
+                        Button { s.putAllBackFromLibrary() } label: {
+                            OVIAIcon(.putAllBack)
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(s.layout.locked || !s.hasUnorganizedApps)
+                        .accessibilityLabel(tr("Put All Back"))
+                        .help(tr("Put all unorganized apps back"))
+
                         Button { s.returnAllToLibrary() } label: {
                             OVIAIcon(.returnAll)
                                 .frame(width: 22, height: 22)

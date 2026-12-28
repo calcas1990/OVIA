@@ -134,13 +134,18 @@ struct GridInput: NSViewRepresentable {
                                                    name: .oviaGridKey, object: window)
             keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window = self.window, event.window === window, window.isKeyWindow,
-                      !(window.firstResponder is NSTextView), !self.inSession, self.floating == nil, !self.config.obscured else { return event }
+                      !self.inSession, self.floating == nil, !self.config.obscured else { return event }
+                let textView = window.firstResponder as? NSTextView
+                if let textView, textView.hasMarkedText() { return event }
                 let modifiers = event.modifierFlags.intersection([.command, .option, .control])
                 if modifiers == .command && !self.config.quick && (event.keyCode == 123 || event.keyCode == 124) {
-                    self.config.pageBy(event.keyCode == 123 ? -1 : 1)
-                    return nil
+                    if textView == nil || textView?.string.isEmpty == true {
+                        self.config.pageBy(event.keyCode == 123 ? -1 : 1)
+                        return nil
+                    }
+                    return event
                 }
-                guard modifiers.isEmpty else { return event }
+                guard textView == nil, modifiers.isEmpty else { return event }
                 return self.config.key(Int(event.keyCode)) ? nil : event
             }
         }

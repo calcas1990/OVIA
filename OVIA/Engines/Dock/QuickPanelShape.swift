@@ -54,7 +54,7 @@ struct QuickPanelShape: Shape {
                        control1: CGPoint(x: tx + halfW * 0.48, y: maxY),
                        control2: CGPoint(x: tx + tipRound * 2.1, y: maxY + ah - tipRound * 0.7))
             p.addQuadCurve(to: CGPoint(x: tx - tipRound, y: maxY + ah - tipRound),
-                           control: CGPoint(x: tx, y: maxY + ah + 0.5))
+                           control: CGPoint(x: tx, y: maxY + ah))
             p.addCurve(to: CGPoint(x: tx - halfW, y: maxY),
                        control1: CGPoint(x: tx - tipRound * 2.1, y: maxY + ah - tipRound * 0.7),
                        control2: CGPoint(x: tx - halfW * 0.48, y: maxY))
@@ -81,7 +81,7 @@ struct QuickPanelShape: Shape {
                        control1: CGPoint(x: minX, y: ty + halfW * 0.48),
                        control2: CGPoint(x: minX - ah + tipRound * 0.7, y: ty + tipRound * 2.1))
             p.addQuadCurve(to: CGPoint(x: minX - ah + tipRound, y: ty - tipRound),
-                           control: CGPoint(x: minX - ah - 0.5, y: ty))
+                           control: CGPoint(x: minX - ah, y: ty))
             p.addCurve(to: CGPoint(x: minX, y: ty - halfW),
                        control1: CGPoint(x: minX - ah + tipRound * 0.7, y: ty - tipRound * 2.1),
                        control2: CGPoint(x: minX, y: ty - halfW * 0.48))
@@ -102,7 +102,7 @@ struct QuickPanelShape: Shape {
                        control1: CGPoint(x: maxX, y: ty - halfW * 0.48),
                        control2: CGPoint(x: maxX + ah - tipRound * 0.7, y: ty - tipRound * 2.1))
             p.addQuadCurve(to: CGPoint(x: maxX + ah - tipRound, y: ty + tipRound),
-                           control: CGPoint(x: maxX + ah + 0.5, y: ty))
+                           control: CGPoint(x: maxX + ah, y: ty))
             p.addCurve(to: CGPoint(x: maxX, y: ty + halfW),
                        control1: CGPoint(x: maxX + ah - tipRound * 0.7, y: ty + tipRound * 2.1),
                        control2: CGPoint(x: maxX, y: ty + halfW * 0.48))

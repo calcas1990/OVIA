@@ -202,6 +202,22 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
         if main.isVisible { s.state.lastPages[s.layout.id] = s.query.isEmpty ? s.page : s.pageBeforeSearch }
     }
 
+    var shouldAutoFocusSearch: Bool {
+        !s.editing && s.mode != .quick && s.folder == nil && (s.prefs.search || s.revealSearch)
+    }
+
+    func focusSearchIfNeeded() {
+        guard shouldAutoFocusSearch else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.shouldAutoFocusSearch,
+                  let w = self.main, w.isVisible,
+                  let field = self.searchField, field.window === w else { return }
+            if field.currentEditor() == nil {
+                w.makeFirstResponder(field)
+            }
+        }
+    }
+
     func show(_ mode: Mode, quickTrigger: CGPoint? = nil) {
         if s.editing { foreground(); return }
         // A cold launch may finish indexing after the pointer leaves the Dock.
@@ -210,7 +226,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
             let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? Windows.display
             let placement = startQuickPanelTracking(screen, point)
             s.geometry = PanelGeometry(placement: placement)
-            return placement.frame
+            return QuickPanelPositioner.windowFrame(for: placement.frame)
         }
         if mode == .quick && s.state.panel.appIDs.isEmpty && !testing {
             organize(quick: true)
@@ -223,6 +239,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
                 reveal(w)
             }
             foreground()
+            focusSearchIfNeeded()
             return
         }
         remember()
@@ -251,6 +268,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
             w.delegate = self
             reveal(w)
             foreground()
+            focusSearchIfNeeded()
             return
         }
         closeSurfaces()
@@ -271,6 +289,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
         }
         main = surface(mode, frame: frame)
         foreground()
+        focusSearchIfNeeded()
     }
 
     var anchor = CGPoint.zero
@@ -295,8 +314,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
             guard let self, self.s.mode == .quick, !self.s.editing, let w = self.main else { return }
             self.s.panelAnchorSource = source
             self.s.geometry = PanelGeometry(placement: placement)
-            if w.frame != placement.frame {
-                w.setFrame(placement.frame, display: true, animate: false)
+            let winFrame = QuickPanelPositioner.windowFrame(for: placement.frame)
+            if w.frame != winFrame {
+                w.setFrame(winFrame, display: true, animate: false)
             }
         }
         let (placement, source) = dockTracker.start(screen: screen, triggerPoint: triggerPoint, panelSize: size)
@@ -324,11 +344,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
         let size = quickPanelSize(for: screen, side: config.orientation)
         if let updated = dockTracker.updatePanelSize(size) {
             s.geometry = PanelGeometry(placement: updated)
-            main.setFrame(updated.frame, display: true, animate: s.motion && main.isVisible)
+            main.setFrame(QuickPanelPositioner.windowFrame(for: updated.frame), display: true, animate: s.motion && main.isVisible)
         } else {
             let g = panel(screen, anchor)
             s.geometry = g
-            main.setFrame(g.frame, display: true, animate: s.motion && main.isVisible)
+            main.setFrame(QuickPanelPositioner.windowFrame(for: g.frame), display: true, animate: s.motion && main.isVisible)
         }
     }
 
@@ -352,6 +372,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
         }
         let view = NSHostingView(rootView: LauncherView(s: s, index: s.index))
         view.sizingOptions = []
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+        view.layer?.isOpaque = false
         w.installContent(view)
         w.delegate = self
         w.alphaValue = 0
@@ -366,6 +389,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
         presentation = .presenting
         guard s.motion else {
             w.alphaValue = 1
+            if w.hasShadow { w.invalidateShadow() }
             presentation = .visible
             return
         }
@@ -387,8 +411,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             if w.frame != end { w.animator().setFrame(end, display: true) }
             w.animator().alphaValue = 1
-        } completionHandler: { [weak self] in
+        } completionHandler: { [weak self, weak w] in
             MainActor.assumeIsolated {
+                if let w, w.hasShadow { w.invalidateShadow() }
                 guard let self, self.presentToken == token, self.presentation == .presenting else { return }
                 self.presentation = .visible
             }

@@ -8,7 +8,8 @@ struct SearchBox: NSViewRepresentable {
     @ObservedObject var s: Session
     func makeCoordinator() -> Delegate { Delegate(s) }
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+        let field = SearchTextField()
+        field.host = s.host
         field.isBordered = false
         field.drawsBackground = false
         field.isBezeled = false
@@ -17,11 +18,23 @@ struct SearchBox: NSViewRepresentable {
         field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true
         field.cell?.wraps = false
+        field.allowsEditingTextAttributes = false
+        field.isAutomaticTextCompletionEnabled = false
+        field.contentType = nil
         field.delegate = context.coordinator
         field.font = .systemFont(ofSize: 15)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         s.host?.searchField = field
         return field
+    }
+
+    private final class SearchTextField: NSTextField {
+        weak var host: Controller?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, currentEditor() == nil else { return }
+            host?.focusSearchIfNeeded()
+        }
     }
     func updateNSView(_ field: NSTextField, context: Context) {
         field.placeholderString = tr("Search")
@@ -39,15 +52,33 @@ struct SearchBox: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
             guard !textView.hasMarkedText(), let window = control.window else { return false }
             if command == #selector(NSResponder.cancelOperation(_:)) {
+                if let s, !s.query.isEmpty {
+                    s.query = ""
+                    return true
+                }
                 window.makeFirstResponder(nil)
                 s?.host?.escape()
                 return true
             }
-            let key = Int(NSApp.currentEvent?.keyCode ?? 0)
-            if [36, 76, 125, 126].contains(key) {
+            let event = NSApp.currentEvent
+            let modifiers = event?.modifierFlags.intersection([.command, .option, .control]) ?? []
+            let key = Int(event?.keyCode ?? 0)
+            if modifiers.isEmpty && [36, 76, 125, 126].contains(key) {
                 window.makeFirstResponder(nil)
                 NotificationCenter.default.post(name: .oviaGridKey, object: window, userInfo: ["key": key])
                 return true
+            }
+            if modifiers.isEmpty && (key == 123 || key == 124) {
+                let selection = textView.selectedRange()
+                let length = (textView.string as NSString).length
+                let atBoundary = textView.string.isEmpty
+                    || (key == 124 && selection.length == 0 && selection.location >= length)
+                    || (key == 123 && selection.length == 0 && selection.location == 0)
+                if atBoundary {
+                    window.makeFirstResponder(nil)
+                    NotificationCenter.default.post(name: .oviaGridKey, object: window, userInfo: ["key": key])
+                    return true
+                }
             }
             return false
         }

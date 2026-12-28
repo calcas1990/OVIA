@@ -26,7 +26,8 @@ struct MTTouch {
     var density: Float
 }
 
-/// Pure, hardware-independent state machine detecting radial 4-5 finger pinch/spread.
+/// Pure, hardware-independent state machine detecting radial thumb-and-three-fingers
+/// (4-contact primary path, 5-contact compatible) pinch/spread gestures.
 struct TrackpadPinchDetector {
     enum Action: Equatable {
         case open

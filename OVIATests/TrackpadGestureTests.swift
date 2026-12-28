@@ -21,6 +21,28 @@ final class TrackpadGestureTests: XCTestCase {
         XCTAssertNil(detector.process(points: shifted, timestamp: 1.15))
     }
 
+    func testThumbAndThreeFingersPinchOpensAndSpreadCloses() {
+        var detector = TrackpadPinchDetector()
+        // 4 contacts: thumb near bottom-left + three fingers spread in an arc
+        let wide: [(x: Float, y: Float)] = [
+            (0.24, 0.30), (0.42, 0.72), (0.56, 0.78), (0.72, 0.68)
+        ]
+        let tight: [(x: Float, y: Float)] = [
+            (0.44, 0.56), (0.49, 0.65), (0.53, 0.66), (0.57, 0.63)
+        ]
+        XCTAssertNil(detector.process(points: wide, timestamp: 1.00))
+        XCTAssertEqual(detector.process(points: tight, timestamp: 1.12), .open)
+        // Must not re-fire before releasing (< 3 contacts) and waiting cooldown (0.55s).
+        XCTAssertNil(detector.process(points: wide, timestamp: 1.24))
+        XCTAssertNil(detector.process(points: [(0.5, 0.5), (0.55, 0.55)], timestamp: 1.35))
+        XCTAssertNil(detector.process(points: tight, timestamp: 1.42))
+        XCTAssertNil(detector.process(points: wide, timestamp: 1.50))
+        // After cooldown + finger lift reset, 4-finger spread triggers .close.
+        XCTAssertNil(detector.process(points: [(0.5, 0.5)], timestamp: 1.65))
+        XCTAssertNil(detector.process(points: tight, timestamp: 1.72))
+        XCTAssertEqual(detector.process(points: wide, timestamp: 1.88), .close)
+    }
+
     func testFiveFingerPinchOpensAndRespectsCooldownAndReset() {
         var detector = TrackpadPinchDetector()
         let wide: [(x: Float, y: Float)] = [

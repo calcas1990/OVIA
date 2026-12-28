@@ -14,6 +14,7 @@ struct LibraryView: View {
     let remove: ([UUID]) -> Void
     let files: ([URL]) -> Void
     let unhide: ([UUID]) -> Void
+    let motion: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var selected = Set<UUID>()
@@ -44,7 +45,7 @@ struct LibraryView: View {
         let items = pendingApps(placed: placed)
         let ids = items.map(\.id)
 
-        VStack(spacing: 14) {
+        VStack(spacing: 4) {
             // Minimal capsule search field.
             HStack(spacing: 6) {
                 OVIAIcon(.search, size: 16).foregroundStyle(.secondary)
@@ -76,11 +77,29 @@ struct LibraryView: View {
                     }
                 }
                 .padding(.horizontal, 24)
-                .padding(.vertical, 8)
+                .padding(.top, 26)
                 .padding(.bottom, 32)
             }
             .scrollIndicators(.never)
             .scrollBounceBehavior(.always, axes: .vertical)
+            .modifier(ElasticOverScrollModifier(enabled: motion, resetToken: 0))
+            .clipped()
+            .mask {
+                GeometryReader { proxy in
+                    let fadeH = min(24, proxy.size.height * 0.16)
+                    let f = fadeH / max(1, proxy.size.height)
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.18), location: f * 0.30),
+                        .init(color: .black.opacity(0.68), location: f * 0.68),
+                        .init(color: .black, location: f),
+                        .init(color: .black, location: 1 - f),
+                        .init(color: .black.opacity(0.68), location: 1 - f * 0.68),
+                        .init(color: .black.opacity(0.18), location: 1 - f * 0.30),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+            }
             .overlay {
                 if items.isEmpty {
                     if !index.ready, index.errorMessage == nil {

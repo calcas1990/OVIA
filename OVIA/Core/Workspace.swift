@@ -220,7 +220,7 @@ struct Workspace: Codable, Equatable {
         func validPanel(_ l: Layout) -> Bool {
             l.valid() && l.pages.count == 1 && !l.pages[0].contains { $0.isFolder || $0.isGap }
         }
-        guard p.dock || p.status, (0...2).contains(p.language), (0...2).contains(p.appearance),
+        guard p.dock || p.status, (0...(AppLanguage.allCases.count - 1)).contains(p.language), (0...2).contains(p.appearance),
               (0...5).contains(p.material), (10...20).contains(p.font), (0...1).contains(p.opacity),
               ids.count == presets.count, ids.contains(current), ids.contains(primary),
               presets.allSatisfy({ $0.valid() }), validPanel(global),

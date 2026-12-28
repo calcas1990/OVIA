@@ -7,8 +7,8 @@ final class RuntimeTests: XCTestCase {
     @MainActor func testWorkspaceLifecycle() async throws {
         continueAfterFailure = false
         let root = TestPaths.root
-        let folder = TestPaths.unique("RuntimeBuild5")
-        let evidence = root.appendingPathComponent("03_Reports/Runtime/Build5")
+        let folder = TestPaths.unique("RuntimeBuild6")
+        let evidence = root.appendingPathComponent("03_Reports/Runtime/Build6")
         let interaction = root.appendingPathComponent("03_Reports/Interaction")
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: interaction, withIntermediateDirectories: true)
@@ -248,14 +248,14 @@ final class RuntimeTests: XCTestCase {
         // 8b. Dock arrow offset comparison (left-biased / centered / right-biased) using real QuickPanelShape
         let dockDir = root.appendingPathComponent("03_Reports/Dock")
         try FileManager.default.createDirectory(at: dockDir, withIntermediateDirectories: true)
-        let panelW = host.main!.frame.width
-        s.geometry = PanelGeometry(placement: QuickPanelPlacement(side: .bottom, frame: host.main!.frame, tipOffset: 56, clearance: 10))
+        let panelW = s.geometry.frame.width
+        s.geometry = PanelGeometry(placement: QuickPanelPlacement(side: .bottom, frame: s.geometry.frame, tipOffset: 56, clearance: 10))
         try await pause(320)
         try await capture(host.main, "Arrow-Left", to: dockDir)
-        s.geometry = PanelGeometry(placement: QuickPanelPlacement(side: .bottom, frame: host.main!.frame, tipOffset: panelW * 0.5, clearance: 10))
+        s.geometry = PanelGeometry(placement: QuickPanelPlacement(side: .bottom, frame: s.geometry.frame, tipOffset: panelW * 0.5, clearance: 10))
         try await pause(320)
         try await capture(host.main, "Arrow-Center", to: dockDir)
-        s.geometry = PanelGeometry(placement: QuickPanelPlacement(side: .bottom, frame: host.main!.frame, tipOffset: panelW - 56, clearance: 10))
+        s.geometry = PanelGeometry(placement: QuickPanelPlacement(side: .bottom, frame: s.geometry.frame, tipOffset: panelW - 56, clearance: 10))
         try await pause(320)
         try await capture(host.main, "Arrow-Right", to: dockDir)
 

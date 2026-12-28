@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0 (Build 6) — 2026-12-28
+
+- **Edge & corner geometry fix**: Restored continuous rounded-rect masking on `GlassWindowShellView`, detached `fallbackView` while Liquid Glass is active, and refreshed WindowServer shadows on init, resize, appearance change, and fade-in completion. Added a transparent `12pt` halo gutter (`QuickPanelPositioner.haloInset`) around Expanded Mode `QuickPanelShape` and clamped arrow tip control points so all four specular glass edges and the centered arrow render unbroken with zero outer rectangular frame.
+- **Thumb-and-three-fingers gesture wording**: Aligned UI copy, localization across all 8 languages, and docs with macOS terminology ("Pinch with thumb and three fingers to open / spread to close") and added explicit 4-contact pinch/spread coverage in `TrackpadGestureTests`.
+- **Type-on-open search focus**: Automatically focuses the search field when opening Window or Full Screen mode (excluding Organize and Expanded modes), clears query on first `Esc` and dismisses on second, supports arrow/return launching, and keeps `⌘←` / `⌘→` paging active when search text is empty.
+- **Organizer panel polish & Put All Back**: Shared `ElasticOverScrollModifier` with the Unorganized library panel, added symmetric top/bottom soft linear-gradient fade masks with matching safe padding, and added the `.putAllBack` icon button to restore all unorganized apps in canonical system-first / third-party-after order with full `⌘Z` undo and cancel support.
+- **Global 8-language localization & international DMG**: Added `zh-Hant`, `ja`, `ko`, `de`, `fr`, and `es` alongside `en` and `zh-Hans`, strict English fallback, native-name language selector, automated key/placeholder/layout tests, and updated the DMG installer prompt to `"Drag OVIA to Applications"`.
+- **Editorial documentation**: Rewrote `README.md`, `README_ZH.md`, and `CONTRIBUTING.md` in a restrained minimalist layout.
+
 ## 1.0.0 (Build 5) — 2026-12-28
 
 - **Native Liquid Glass refinement**: Removed excess tint on adaptive window glass (`style = .regular`, `tintColor = nil`) and removed outer layer corner masking so macOS native specular highlights stay crisp. Full-screen backdrop switched to `.followsWindowActiveState` with subtler scrim opacity.

@@ -5,7 +5,7 @@ struct OVIAIcon: View {
         case search, organize, settings, done, cancel, back, previous, next, lock, unlock
         case add, delete, edit, folder, importFile, exportFile, restore, refresh, presets
         case keyboard, show, hide, full, window, panel, grid, about, storage, empty
-        case returnAll, savePreset, quit
+        case returnAll, putAllBack, savePreset, quit
     }
 
     let glyph: Glyph
@@ -122,6 +122,10 @@ struct OVIAIcon: View {
             line((3.5, 12), (16, 12))
             line((11, 7), (16, 12), (11, 17))
             line((20, 5.5), (20, 18.5))
+        case .putAllBack:
+            line((4, 5.5), (4, 18.5))
+            line((20.5, 12), (8, 12))
+            line((13, 7), (8, 12), (13, 17))
         case .savePreset:
             box(4, 4, 16, 16, 3)
             line((8, 4), (8, 9), (15.5, 9), (15.5, 4))

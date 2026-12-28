@@ -215,6 +215,8 @@
 
 "Return All" = "Return All";
 "Return all apps to Unorganized" = "Return all apps to Unorganized";
+"Put All Back" = "Put All Back";
+"Put all unorganized apps back" = "Put all unorganized apps back";
 "Save as Preset" = "Save as Preset";
 "Select snapshot…" = "Select snapshot…";
 "Open Login Items…" = "Open Login Items…";
@@ -222,8 +224,8 @@
 "Move OVIA to Applications and reopen it there to enable Open at login." = "Move OVIA to Applications and reopen it there to enable Open at login.";
 "Could not register login item. Local ad-hoc signed builds may be restricted by macOS." = "Could not register login item. Local ad-hoc signed builds may be restricted by macOS.";
 "Trackpad gesture" = "Trackpad gesture";
-"Five-finger pinch to open / spread to dismiss" = "Five-finger pinch to open / spread to dismiss";
+"Pinch with thumb and three fingers to open / spread to close" = "Pinch with thumb and three fingers to open / spread to close";
 "Input Monitoring permission is required to detect trackpad pinch gestures." = "Input Monitoring permission is required to detect trackpad pinch gestures.";
 "Authorize…" = "Authorize…";
-"Disable macOS \"Show Desktop\" in System Settings → Trackpad → More Gestures to avoid conflicts with the five-finger spread gesture." = "Disable macOS \"Show Desktop\" in System Settings → Trackpad → More Gestures to avoid conflicts with the five-finger spread gesture.";
+"Disable macOS \"Show Desktop\" in System Settings → Trackpad → More Gestures to avoid conflicts with the spread gesture." = "Disable macOS \"Show Desktop\" in System Settings → Trackpad → More Gestures to avoid conflicts with the spread gesture.";
 "Open Trackpad Settings…" = "Open Trackpad Settings…";

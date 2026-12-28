@@ -7,6 +7,9 @@ final class GlassWindowTests: XCTestCase {
         let window = GlassWindow(contentRect: CGRect(x: 120, y: 120, width: 960, height: 680), title: "OVIA")
         defer { window.close() }
         let shell = window.glassContainer
+        XCTAssertEqual(shell.layer?.masksToBounds, true)
+        XCTAssertEqual(shell.layer?.cornerCurve, .continuous)
+        XCTAssertEqual(shell.layer?.cornerRadius, window.cornerRadius)
         let edge = try XCTUnwrap(shell.subviews.compactMap { $0 as? WindowResizeEdgeView }.first)
         for size in [CGSize(width: 640, height: 500), CGSize(width: 960, height: 680), CGSize(width: 1240, height: 820)] {
             window.setFrame(CGRect(origin: window.frame.origin, size: size), display: true)

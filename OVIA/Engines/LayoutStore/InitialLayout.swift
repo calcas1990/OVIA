@@ -16,6 +16,37 @@ enum InitialLayout {
         return order == .orderedSame ? a.path < b.path : order == .orderedAscending
     }
 
+    static func orderedForPutBack(_ apps: [AppRecord], aliases: [UUID: String] = [:]) -> [AppRecord] {
+        var seen = Set<UUID>()
+        let unique = apps.filter { seen.insert($0.id).inserted }
+        var preferredRank: [String: Int] = [:]
+        for (idx, key) in preferred.enumerated() {
+            preferredRank[key] = idx
+        }
+        func displayName(_ app: AppRecord) -> String {
+            aliases[app.id] ?? app.name
+        }
+        func tierAndRank(_ app: AppRecord) -> (Int, Int) {
+            let isIWork = app.bundleID.hasPrefix("com.apple.iWork.") && app.path.hasPrefix("/Applications/")
+            let isSystem = app.system || isIWork
+            if isSystem, let rank = preferredRank[app.bundleID] {
+                return (0, rank)
+            }
+            if isSystem {
+                return (1, 0)
+            }
+            return (2, 0)
+        }
+        return unique.sorted { a, b in
+            let ta = tierAndRank(a)
+            let tb = tierAndRank(b)
+            if ta.0 != tb.0 { return ta.0 < tb.0 }
+            if ta.1 != tb.1 { return ta.1 < tb.1 }
+            let order = displayName(a).localizedStandardCompare(displayName(b))
+            return order == .orderedSame ? a.path < b.path : order == .orderedAscending
+        }
+    }
+
     static func pages(for sortedApps: [AppRecord]) -> [[Tile]] {
         var primary: [String: Tile] = [:]
         var singleGame: Tile?

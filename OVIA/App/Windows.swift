@@ -6,6 +6,10 @@ enum Mode: String, Codable, CaseIterable { case full, window, quick }
 final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    // Keep the transparent shadow halo gutter un-clamped near screen edges and Dock.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 /// Borderless resizable window that renders a single continuous Liquid Glass
@@ -14,6 +18,8 @@ final class LauncherPanel: NSPanel {
 @MainActor
 final class GlassWindow: NSWindow {
     let glassContainer = GlassWindowShellView()
+
+    private var lastShadowSize: CGSize = .zero
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -44,16 +50,26 @@ final class GlassWindow: NSWindow {
         glassContainer.attach(to: self)
         initialFirstResponder = glassContainer
         updateCornerRadius()
+        lastShadowSize = frame.size
+        invalidateShadow()
     }
 
     override func setFrame(_ frameRect: NSRect, display flag: Bool) {
         super.setFrame(frameRect, display: flag)
         updateCornerRadius()
+        if frame.size != lastShadowSize {
+            lastShadowSize = frame.size
+            invalidateShadow()
+        }
     }
 
     override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
         super.setFrame(frameRect, display: displayFlag, animate: animateFlag)
         updateCornerRadius()
+        if frame.size != lastShadowSize {
+            lastShadowSize = frame.size
+            invalidateShadow()
+        }
     }
 
     func updateCornerRadius() {
@@ -118,6 +134,9 @@ final class GlassWindowShellView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = cornerRadius
+        layer?.masksToBounds = true
 
         glassView.style = .regular
         glassView.cornerRadius = cornerRadius
@@ -143,7 +162,6 @@ final class GlassWindowShellView: NSView {
         resizeOverlay.autoresizingMask = [.width, .height]
         resizeOverlay.frame = bounds
 
-        addSubview(fallbackView)
         addSubview(glassView)
         addSubview(resizeOverlay)
         addSubview(trafficLights)
@@ -201,6 +219,7 @@ final class GlassWindowShellView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyAppearance()
+        window?.invalidateShadow()
     }
 
     func updateAppearance(material: Int, tintOpacity: Double) {
@@ -212,9 +231,14 @@ final class GlassWindowShellView: NSView {
     private func applyTransparencyMode() {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         glassView.isHidden = reduced
-        fallbackView.isHidden = !reduced
-        // Ensure contentHost stays mounted inside the active backing view with exact frame.
+        // Ensure contentHost stays mounted inside the active backing view with exact frame,
+        // and detach fallbackView completely when Liquid Glass is active.
         if reduced {
+            if fallbackView.superview !== self {
+                fallbackView.frame = bounds
+                addSubview(fallbackView, positioned: .below, relativeTo: glassView)
+            }
+            fallbackView.isHidden = false
             if contentHost.superview !== fallbackView {
                 glassView.contentView = nil
                 contentHost.frame = bounds
@@ -222,6 +246,8 @@ final class GlassWindowShellView: NSView {
             }
             fallbackView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         } else {
+            fallbackView.isHidden = true
+            fallbackView.removeFromSuperview()
             if glassView.contentView !== contentHost {
                 contentHost.removeFromSuperview()
                 contentHost.frame = bounds
@@ -230,9 +256,13 @@ final class GlassWindowShellView: NSView {
         }
         applyCornerRadius()
         applyAppearance()
+        window?.invalidateShadow()
     }
 
     private func applyCornerRadius() {
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = cornerRadius
+        layer?.masksToBounds = true
         glassView.cornerRadius = cornerRadius
         fallbackView.layer?.cornerRadius = cornerRadius
         contentHost.layer?.cornerRadius = cornerRadius

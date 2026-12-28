@@ -198,7 +198,6 @@
 "Appearance & Layout" = "外观与布局";
 "Data & Backups" = "数据与备份";
 "Default collapse behavior" = "默认收起行为";
-"Drag apps here" = "拖入应用";
 "Edit Expanded Apps…" = "编辑展开模式应用…";
 "Expanded apps always hide names." = "展开模式固定隐藏应用名称。";
 "Global toggle shortcut" = "全局唤起快捷键";
@@ -216,6 +215,8 @@
 
 "Return All" = "全部收回";
 "Return all apps to Unorganized" = "全部收回待整理区";
+"Put All Back" = "全部放回";
+"Put all unorganized apps back" = "一键全部放回（系统软件在前）";
 "Save as Preset" = "保存为预设";
 "Select snapshot…" = "选择版本…";
 "Open Login Items…" = "打开登录项设置…";
@@ -223,8 +224,8 @@
 "Move OVIA to Applications and reopen it there to enable Open at login." = "请将 OVIA 拖入「应用程序」，从那里打开后再启用登录启动。";
 "Could not register login item. Local ad-hoc signed builds may be restricted by macOS." = "无法注册登录项，本机临时签名构建可能受 macOS 安全限制。";
 "Trackpad gesture" = "触控板手势";
-"Five-finger pinch to open / spread to dismiss" = "五指聚拢唤起 / 五指张开收起";
-"Input Monitoring permission is required to detect trackpad pinch gestures." = "检测触控板五指手势需要「输入监控」权限。";
+"Pinch with thumb and three fingers to open / spread to close" = "拇指与三指聚拢唤起 / 张开收起";
+"Input Monitoring permission is required to detect trackpad pinch gestures." = "检测触控板拇指与三指手势需要「输入监控」权限。";
 "Authorize…" = "前往授权…";
-"Disable macOS \"Show Desktop\" in System Settings → Trackpad → More Gestures to avoid conflicts with the five-finger spread gesture." = "建议在「系统设置 → 触控板 → 更多手势」中关闭系统自带「显示桌面」，以免与五指张开收起冲突。";
+"Disable macOS \"Show Desktop\" in System Settings → Trackpad → More Gestures to avoid conflicts with the spread gesture." = "建议在「系统设置 → 触控板 → 更多手势」中关闭系统自带「显示桌面」，以免与张开收起手势冲突。";
 "Open Trackpad Settings…" = "打开触控板设置…";

@@ -149,6 +149,30 @@ final class Session: ObservableObject {
         guard ids.allSatisfy({ index.records[$0] != nil || valid.contains($0) }) else { return }
         change { $0.move(ids,to:placement,allowGaps:!quick && prefs.gaps, folderID:folderID) }
     }
+    var hasUnorganizedApps: Bool {
+        let placed = Set(layout.appIDs)
+        return index.records.values.contains { item in
+            item.available && !item.filtered && !layout.hidden.contains(item.id) && !placed.contains(item.id)
+        }
+    }
+
+    func putAllBackFromLibrary() {
+        guard editing, !layout.locked else { return }
+        let placed = Set(layout.appIDs)
+        let pending = index.records.values.filter { item in
+            item.available && !item.filtered && !layout.hidden.contains(item.id) && !placed.contains(item.id)
+        }
+        let orderedIDs = InitialLayout.orderedForPutBack(Array(pending), aliases: aliases).map(\.id)
+        guard !orderedIDs.isEmpty else { return }
+        change { draft in
+            let targetPage = max(0, draft.pages.count - 1)
+            draft.move(orderedIDs, to: .end(targetPage), allowGaps: !quick && prefs.gaps)
+        }
+        libraryQuery = ""
+        query = ""
+        folder = nil
+    }
+
     func returnAllToLibrary() {
         guard editing, !layout.locked else { return }
         let ids = layout.appIDs.filter { id in

@@ -13,7 +13,8 @@ struct LibraryWindow: View {
                     files: { s.addFiles($0) },
                     unhide: { ids in
             if !s.layout.locked { s.change { $0.hidden.subtract(ids) } }
-        })
+        },
+                    motion: s.motion)
     }
 }
 

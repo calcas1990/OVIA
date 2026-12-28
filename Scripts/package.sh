@@ -11,10 +11,13 @@ else
 fi
 test ! -e "$src/Contents/PlugIns"
 test "$(plutil -extract CFBundleShortVersionString raw "$src/Contents/Info.plist")" = 1.0.0
-test "$(plutil -extract CFBundleVersion raw "$src/Contents/Info.plist")" = 5
+test "$(plutil -extract CFBundleVersion raw "$src/Contents/Info.plist")" = 6
 test "$(plutil -extract CFBundleIdentifier raw "$src/Contents/Info.plist")" = local.ovia.OVIA
 test "$(plutil -extract CFBundleIconFile raw "$src/Contents/Info.plist")" = OVIA.icns
 test "$(lipo -archs "$src/Contents/MacOS/OVIA")" = arm64
+for lang in en zh-Hans zh-Hant ja ko de fr es; do
+    test -s "$src/Contents/Resources/$lang.lproj/Localizable.strings"
+done
 cmp OVIA/Resources/OVIA.icns "$src/Contents/Resources/OVIA.icns"
 cmp OVIA/Resources/OVIA-Rounded-Ink.png "$src/Contents/Resources/OVIA-Rounded-Ink.png"
 codesign --verify --deep --verbose=2 "$src"

@@ -5,8 +5,17 @@ enum QuickPanelPositioner {
     static let cornerRadius: CGFloat = 26
     static let arrowWidth: CGFloat = 22
     static let arrowHeight: CGFloat = 10
+    /// Exceeds the macOS 27 active Liquid Glass directional SDF shadow reach
+    /// (measured ~28pt top, ~36pt sides, ~44pt bottom) so all window edges stay alpha=0.
+    static let haloInset: CGFloat = 48
     static let defaultClearance: CGFloat = 10
     static let screenMargin: CGFloat = 12
+
+    /// Expands the placement frame by a transparent gutter so Liquid Glass SDF
+    /// specular rims and arrow tips are never clipped by the window frame.
+    static func windowFrame(for placementFrame: CGRect) -> CGRect {
+        placementFrame.insetBy(dx: -haloInset, dy: -haloInset)
+    }
 
     /// Safe minimum distance from either panel edge to the arrow tip so the arrow
     /// never crosses or crowds the continuous rounded corners.
