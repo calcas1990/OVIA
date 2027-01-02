@@ -22,12 +22,27 @@ final class IconCache {
         images.removeAllObjects()
     }
 
+    nonisolated private static func isCanonicalAppPath(_ path: String) -> Bool {
+        guard path.hasPrefix("/"),
+              path != "/Applications/Safari.app",
+              path.lowercased().hasSuffix(".app"),
+              !path.hasSuffix("/.app"),
+              !path.contains("/../"),
+              !path.contains("/./"),
+              !path.contains("//")
+        else { return false }
+        return true
+    }
+
     // Use the canonical bundle icon without Finder's alias badge on symbolic links or aliases.
+    // Fast-paths already canonicalized `.app` paths to avoid redundant synchronous filesystem resolution.
     nonisolated private static func originalIcon(_ path: String) -> NSImage {
         let safari = "/System/Cryptexes/App/System/Applications/Safari.app"
         let source: String
         if path == "/Applications/Safari.app" && FileManager.default.fileExists(atPath: safari) {
             source = safari
+        } else if isCanonicalAppPath(path) {
+            source = path
         } else if let resolved = AppDiscovery.resolveBundleURL(URL(fileURLWithPath: path)) {
             source = resolved.path
         } else {

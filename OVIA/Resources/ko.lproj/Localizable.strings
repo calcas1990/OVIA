@@ -261,3 +261,5 @@
 "Include ⌘, ⌃, or ⌥, or press F1–F19." = "⌘, ⌃, ⌥ 키와 함께 누르거나 F1–F19를 누르세요.";
 "Already assigned to \"%@\"." = "이미 '%@'에 할당되어 있습니다.";
 "In use by macOS or another app" = "macOS 또는 다른 앱에서 사용 중";
+"Choose applications from your Mac to add" = "Mac에서 추가할 앱 선택";
+"Rescan installed applications" = "설치된 앱 다시 스캔";

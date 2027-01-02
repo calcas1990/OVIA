@@ -263,3 +263,5 @@
 "Include ⌘, ⌃, or ⌥, or press F1–F19." = "Include ⌘, ⌃, or ⌥, or press F1–F19.";
 "Already assigned to \"%@\"." = "Already assigned to \"%@\".";
 "In use by macOS or another app" = "In use by macOS or another app";
+"Choose applications from your Mac to add" = "Choose applications from your Mac to add";
+"Rescan installed applications" = "Rescan installed applications";

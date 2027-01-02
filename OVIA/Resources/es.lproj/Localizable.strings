@@ -261,3 +261,5 @@
 "Include ⌘, ⌃, or ⌥, or press F1–F19." = "Combina con ⌘, ⌃ u ⌥, o pulsa F1–F19.";
 "Already assigned to \"%@\"." = "Ya asignado a «%@».";
 "In use by macOS or another app" = "En uso por macOS u otra app";
+"Choose applications from your Mac to add" = "Elegir apps del Mac para añadir";
+"Rescan installed applications" = "Volver a escanear las apps instaladas";

@@ -53,7 +53,7 @@ struct LauncherView: View {
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .glassEffect(.regular, in: Capsule())
+                            .modifier(OrganizerCapsuleChrome())
                             .padding(.bottom, full ? max(28, insets.dotsBottom * 0.5) : 14)
                             .allowsHitTesting(false)
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -246,9 +246,11 @@ struct LauncherView: View {
                 .contentShape(editShape)
 
             ZStack(alignment: .topLeading) {
-                OrganizerToolbarCapsule(s: s, includeSavePreset: false)
-                    .frame(width: bubbleSize.width)
-                    .offset(x: geo.bubbleOrigin.x, y: max(0, geo.bubbleOrigin.y - 44))
+                GlassEffectContainer(spacing: 0) {
+                    OrganizerToolbarCapsule(s: s, includeLibraryActions: false, includeSavePreset: false)
+                        .frame(width: bubbleSize.width)
+                }
+                .offset(x: geo.bubbleOrigin.x, y: max(0, geo.bubbleOrigin.y - 44))
                 editBubble
                     .offset(x: geo.bubbleOrigin.x, y: geo.bubbleOrigin.y)
             }
@@ -282,7 +284,7 @@ struct LauncherView: View {
                 }
                 .padding(.horizontal, full ? 18 : 16)
                 .frame(width: searchWidth, height: searchHeight)
-                .glassEffect(.regular, in: Capsule())
+                .modifier(OrganizerCapsuleChrome())
             }
         }
         .frame(height: searchHeight)
@@ -295,74 +297,174 @@ struct LauncherView: View {
                 if s.editing {
                     Button(tr("Add Applications"), icon: .add) { host.pickCustomApps() }
                     Button(tr("Refresh Apps"), icon: .refresh) { s.refreshApps(showHUD: true) }
+                        .disabled(s.isRefreshingApps)
                 }
             }
     }
 }
 
-struct OrganizerToolbarCapsule: View {
-    @ObservedObject var s: Session
-    var includeSavePreset: Bool
-    private var host: Controller { s.host! }
+struct OrganizerCapsuleChrome: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if reduceTransparency {
+                    Capsule().fill(Color(nsColor: .controlBackgroundColor))
+                }
+            }
+            .overlay {
+                if contrast == .increased {
+                    Capsule()
+                        .strokeBorder(.primary.opacity(0.28), lineWidth: 1)
+                        .allowsHitTesting(false)
+                } else if reduceTransparency {
+                    Capsule()
+                        .strokeBorder(.primary.opacity(0.16), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .glassEffect(reduceTransparency ? .identity : .regular, in: Capsule())
+    }
+}
+
+private struct ToolbarCapsuleDivider: View {
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        GlassEffectContainer(spacing: 0) {
-            HStack(spacing: 10) {
-                Button { s.putAllBackFromLibrary() } label: {
-                    OVIAIcon(.putAllBack)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .disabled(s.layout.locked || !s.hasUnorganizedApps)
-                .accessibilityLabel(tr("Put All Back"))
-                .help(tr("Put all unorganized apps back"))
+        RoundedRectangle(cornerRadius: 0.5, style: .continuous)
+            .fill(.primary.opacity(contrast == .increased ? 0.34 : 0.22))
+            .frame(width: 1, height: 14)
+            .accessibilityHidden(true)
+    }
+}
 
-                Button { s.returnAllToLibrary() } label: {
-                    OVIAIcon(.returnAll)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .disabled(s.layout.locked || s.layout.appIDs.isEmpty)
-                .accessibilityLabel(tr("Return All"))
-                .help(tr("Return all apps to Unorganized"))
+private struct LibraryActionButtons: View {
+    @ObservedObject var s: Session
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
-                if includeSavePreset {
-                    Button {
-                        if let name = host.ask(tr("Save as Preset"), value: s.state.displayName(for: s.layout)), !name.isEmpty {
-                            host.endEdit(save: true, asNew: name)
-                        }
-                    } label: {
-                        OVIAIcon(.savePreset)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(tr("Save as Preset"))
-                    .help(tr("Save as Preset"))
-                }
-
-                Button { host.cancelEdit() } label: {
-                    OVIAIcon(.cancel)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(tr("Cancel"))
-                .help(tr("Cancel"))
-
-                Button { host.endEdit(save: true) } label: {
-                    OVIAIcon(.done)
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(tr("Done"))
-                .help(tr("Done"))
-            }
-            .buttonStyle(IconActionStyle())
-            .padding(.horizontal, 8)
-            .frame(height: 34)
-            .glassEffect(.regular, in: Capsule())
-            .fixedSize(horizontal: true, vertical: false)
+    var body: some View {
+        Button { s.host?.pickCustomApps() } label: {
+            OVIAIcon(.add)
+                .foregroundStyle(.primary)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
         }
+        .accessibilityLabel(tr("Add Applications"))
+        .help(tr("Choose applications from your Mac to add"))
+        .accessibilityHint(tr("Choose applications from your Mac to add"))
+
+        Button { s.refreshApps(showHUD: true) } label: {
+            Group {
+                if s.isRefreshingApps {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    OVIAIcon(.refresh)
+                        .foregroundStyle(s.didJustRefreshApps ? Color.accentColor : Color.primary)
+                }
+            }
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(IconActionStyle(dimWhenDisabled: !s.isRefreshingApps))
+        .disabled(s.isRefreshingApps)
+        .accessibilityLabel(tr("Refresh Apps"))
+        .accessibilityValue(s.didJustRefreshApps ? tr("App list refreshed") : "")
+        .accessibilityHint(tr("Rescan installed applications"))
+        .help(tr(s.didJustRefreshApps ? "App list refreshed" : "Rescan installed applications"))
+        .animation(reduced ? nil : .easeInOut(duration: 0.2), value: s.didJustRefreshApps)
+    }
+}
+
+struct LibraryActionsToolbarCapsule: View {
+    @ObservedObject var s: Session
+
+    var body: some View {
+        HStack(spacing: 4) {
+            LibraryActionButtons(s: s)
+        }
+        .buttonStyle(IconActionStyle())
+        .padding(.horizontal, 6)
+        .frame(height: 34)
+        .modifier(OrganizerCapsuleChrome())
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+struct OrganizerToolbarCapsule: View {
+    @ObservedObject var s: Session
+    var includeLibraryActions: Bool = false
+    var includeSavePreset: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if includeLibraryActions {
+                LibraryActionButtons(s: s)
+                ToolbarCapsuleDivider()
+            }
+
+            Button { s.putAllBackFromLibrary() } label: {
+                OVIAIcon(.putAllBack)
+                    .foregroundStyle(.primary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .disabled(s.layout.locked || !s.hasUnorganizedApps)
+            .accessibilityLabel(tr("Put All Back"))
+            .help(tr("Put all unorganized apps back"))
+
+            Button { s.returnAllToLibrary() } label: {
+                OVIAIcon(.returnAll)
+                    .foregroundStyle(.primary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .disabled(s.layout.locked || s.layout.appIDs.isEmpty)
+            .accessibilityLabel(tr("Return All"))
+            .help(tr("Return all apps to Unorganized"))
+
+            if includeSavePreset {
+                Button {
+                    if let name = s.host?.ask(tr("Save as Preset"), value: s.state.displayName(for: s.layout)), !name.isEmpty {
+                        s.host?.endEdit(save: true, asNew: name)
+                    }
+                } label: {
+                    OVIAIcon(.savePreset)
+                        .foregroundStyle(.primary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(tr("Save as Preset"))
+                .help(tr("Save as Preset"))
+            }
+
+            ToolbarCapsuleDivider()
+
+            Button { s.host?.cancelEdit() } label: {
+                OVIAIcon(.cancel)
+                    .foregroundStyle(.primary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(tr("Cancel"))
+            .help(tr("Cancel"))
+
+            Button { s.host?.endEdit(save: true) } label: {
+                OVIAIcon(.done)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(tr("Done"))
+            .help(tr("Done"))
+        }
+        .buttonStyle(IconActionStyle())
+        .padding(.horizontal, 6)
+        .frame(height: 34)
+        .modifier(OrganizerCapsuleChrome())
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 

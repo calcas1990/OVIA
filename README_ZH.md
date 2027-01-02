@@ -52,13 +52,15 @@
 <a name="organize"></a>
 <p align="center"><sub>03 &nbsp; / &nbsp; DUAL-WINDOW ORGANIZE MODE</sub></p>
 <h2 align="center">双窗口整理，井井有条</h2>
-<p align="center">按 <code>⌘E</code> 进入独立双窗口整理工作台。左侧直接以成品窗口呈现当前画布（常驻尾随空白新页支持滚轮直达），<br>右侧汇聚全部待整理应用并在标题栏集成 5 图标玻璃操作胶囊与轻量「添加应用 / 刷新应用列表」工具栏——两边严格互斥（包含文件夹内子应用）。<br>既可点击图标右上角黑白 <code>+</code> / <code>-</code> 角标一键加入当前页或收回，也可自由跨窗拖拽，确认点击勾选按钮后方才提交。</p>
+<p align="center">按 <code>⌘E</code> 进入独立双窗口整理工作台。左侧直接以成品窗口呈现当前画布（常驻尾随空白新页支持滚轮直达），<br>右侧汇聚全部待整理应用并在标题栏集成 3 组 7 图标 Liquid Glass 操作胶囊——两边严格互斥（包含文件夹内子应用）。<br>既可点击图标右上角黑白 <code>+</code> / <code>-</code> 角标一键加入当前页或收回，也可自由跨窗拖拽，确认点击勾选按钮后方才提交。</p>
 
 <img src="Docs/Assets/readme/organize-mode.webp" alt="OVIA 双窗口整理模式" width="100%">
-<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; 左侧成品画布配备 <code>-</code> 角标 &nbsp;·&nbsp; 右侧待整理区集成顶部 5 图标操作胶囊、<code>+</code> 角标、自定义添加刷新栏与上下柔边渐隐</sub></p>
+<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; 左侧成品画布配备 <code>-</code> 角标 &nbsp;·&nbsp; 右侧待整理区集成顶部 3 组 7 图标 Liquid Glass 操作胶囊、<code>+</code> 角标与上下柔边渐隐</sub></p>
 
 | 胶囊操作 | 说明 |
 | :--- | :--- |
+| **添加应用** | 打开原生文件选择器，从任意文件夹或外接磁盘添加外部 `.app` 应用至 OVIA 目录，绝不移动或修改原应用。 |
+| **刷新应用列表** | 原地重新扫描已安装应用、自定义目录与外部应用（扫描时显示原生迷你进度指示，完成后柔和点亮 2 秒提示），不破坏现有分页与文件夹。 |
 | **全部放回** | 按规范顺序一键将待整理应用放回画布——macOS 系统应用排完后**强制另起新页**再排列第三方应用，两类绝不混页；仅含单类时不产生多余空页。 |
 | **全部收回** | 一步将画布上全部应用收回右侧待整理区，支持单步 `⌘Z` 撤销。 |
 | **保存为预设** | 将当前草稿另存为全新预设，保留原预设不变。 |
@@ -151,16 +153,16 @@ OVIA 严禁改写任何系统偏好或重启 Dock；设置窗口非激活时预�
 
 ```sh
 # 静态分析
-./script/build_and_run.sh analyze
+./Scripts/build_and_run.sh analyze
 
 # Debug 单元、多语言与生命周期测试
-./script/build_and_run.sh test
+./Scripts/build_and_run.sh test
 
 # Release 压力测试（仅用于验证，勿用于分发）
-./script/build_and_run.sh stress
+./Scripts/build_and_run.sh stress
 
 # 独立 Release 构建
-./script/build_and_run.sh release
+./Scripts/build_and_run.sh release
 
 # 封装并校验国际版 UDZO DMG 安装镜像
 ./Scripts/package.sh
@@ -179,7 +181,7 @@ OVIA 严禁改写任何系统偏好或重启 Dock；设置窗口非激活时预�
 
 1. 将 `OVIA/Resources/en.lproj/Localizable.strings` 复制为 `OVIA/Resources/<locale>.lproj/Localizable.strings` 并完成翻译。
 2. 在 `OVIA.xcodeproj/project.pbxproj` 的 `knownRegions` 及 `OVIA/Core/Localization.swift` 的 `AppLanguage` 中注册该语种。
-3. 运行 `./script/build_and_run.sh test`，验证键集合 100% 对齐、占位符一致、无末尾省略号且界面布局无溢出。
+3. 运行 `./Scripts/build_and_run.sh test`，验证键集合 100% 对齐、占位符一致、无末尾省略号且界面布局无溢出。
 
 </details>
 

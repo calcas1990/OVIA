@@ -7,6 +7,29 @@ struct SettingsView: View {
     let about: Bool
 
     @State private var section = 0
+
+    static func customAppsActionItems(s: Session, host: Controller) -> [SettingsActionItem] {
+        [
+            .init(tr("Add Applications"), icon: .add) { host.pickCustomApps() },
+            .init(s.didJustRefreshApps ? tr("App list refreshed") : tr("Refresh Apps"),
+                  icon: s.didJustRefreshApps ? .done : .refresh,
+                  disabled: s.isRefreshingApps) {
+                s.refreshApps()
+            }
+        ]
+    }
+
+    static func appFoldersActionItems(s: Session, host: Controller, cacheCleared: Bool, onClearCache: @escaping () -> Void) -> [SettingsActionItem] {
+        [
+            .init(tr("Add folder"), icon: .folder) { host.pickRoot() },
+            .init(s.didJustRefreshApps ? tr("App list refreshed") : tr("Refresh Apps"),
+                  icon: s.didJustRefreshApps ? .done : .refresh,
+                  disabled: s.isRefreshingApps) {
+                s.refreshApps()
+            },
+            .init(tr("Clear icon cache"), icon: cacheCleared ? .done : nil, action: onClearCache)
+        ]
+    }
     private var sidebarWidth: CGFloat {
         let code = currentLanguageCode()
         if code.hasPrefix("zh") || code == "ko" { return 172 }
@@ -209,15 +232,17 @@ private struct OrganizePresetsSettingsTab: View {
                 Toggle(tr("Add newly installed apps to the current layout"), isOn: p.autoAdd)
             }
             Section(tr("Custom Apps")) {
+                let recordsByPath = Dictionary(
+                    s.index.records.values.map { ($0.path.lowercased(), $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
                 ForEach(s.prefs.customApps, id: \.self) { url in
-                    let resolvedPath = AppDiscovery.resolveBundleURL(url)?.path ?? url.standardizedFileURL.path
-                    let matched = s.index.records.values.first {
-                        $0.path.lowercased() == resolvedPath.lowercased()
-                            || $0.path.lowercased() == url.standardizedFileURL.path.lowercased()
-                    }
+                    let normalizedPath = url.standardizedFileURL.path
+                    let matched = recordsByPath[normalizedPath.lowercased()]
+                    let displayPath = matched?.path ?? normalizedPath
                     let displayName = matched.map { s.aliases[$0.id] ?? $0.name }
                         ?? url.deletingPathExtension().lastPathComponent
-                    let isAvailable = matched?.available ?? FileManager.default.fileExists(atPath: resolvedPath)
+                    let isAvailable = matched?.available ?? false
                     HStack(spacing: 10) {
                         if let matched {
                             AppIconView(record: matched, size: 24)
@@ -238,7 +263,7 @@ private struct OrganizePresetsSettingsTab: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                            Text(resolvedPath)
+                            Text(displayPath)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -254,7 +279,7 @@ private struct OrganizePresetsSettingsTab: View {
                     .contextMenu {
                         if isAvailable {
                             Button(tr("Show in Finder"), icon: .show) {
-                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: resolvedPath)])
+                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: displayPath)])
                             }
                         }
                         Button(tr("Remove from Custom Apps"), icon: .delete) {
@@ -262,13 +287,7 @@ private struct OrganizePresetsSettingsTab: View {
                         }
                     }
                 }
-                SettingsActionGrid(preferredColumns: 2, fallbackColumns: 2, items: [
-                    .init(tr("Add Applications"), icon: .add) { host.pickCustomApps() },
-                    .init(s.didJustRefreshApps ? tr("App list refreshed") : tr("Refresh Apps"),
-                          icon: s.didJustRefreshApps ? .done : .refresh) {
-                        s.refreshApps()
-                    }
-                ])
+                SettingsActionGrid(preferredColumns: 2, fallbackColumns: 2, items: SettingsView.customAppsActionItems(s: s, host: host))
             }
             Section(tr("Presets")) {
                 ForEach(s.state.presets) { preset in
@@ -434,10 +453,10 @@ private struct ShortcutsSettingsTab: View {
 private struct TrackpadGesturePreviewCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.appearsActive) private var appearsActive
 
     private var isPaused: Bool {
-        reduced || controlActiveState == .inactive
+        reduced || !appearsActive
     }
 
     var body: some View {
@@ -650,23 +669,16 @@ private struct DataBackupsSettingsTab: View {
                         .buttonStyle(.plain)
                     }
                 }
-                SettingsActionGrid(preferredColumns: 3, fallbackColumns: 2, items: [
-                    .init(tr("Add folder"), icon: .folder) { host.pickRoot() },
-                    .init(s.didJustRefreshApps ? tr("App list refreshed") : tr("Refresh Apps"),
-                          icon: s.didJustRefreshApps ? .done : .refresh) {
-                        s.refreshApps()
-                    },
-                    .init(tr("Clear icon cache"), icon: cacheCleared ? .done : nil) {
-                        s.index.clearCache()
-                        cacheCleared = true
-                        resetCacheTask?.cancel()
-                        resetCacheTask = Task {
-                            try? await Task.sleep(for: .seconds(2))
-                            guard !Task.isCancelled else { return }
-                            cacheCleared = false
-                        }
+                SettingsActionGrid(preferredColumns: 3, fallbackColumns: 2, items: SettingsView.appFoldersActionItems(s: s, host: host, cacheCleared: cacheCleared) {
+                    s.index.clearCache()
+                    cacheCleared = true
+                    resetCacheTask?.cancel()
+                    resetCacheTask = Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        guard !Task.isCancelled else { return }
+                        cacheCleared = false
                     }
-                ])
+                })
             }
             Section {
                 SettingsActionGrid(preferredColumns: 2, fallbackColumns: 2, items: [
@@ -823,6 +835,7 @@ struct SettingsAction: View {
         .buttonStyle(.bordered)
         .controlSize(.regular)
         .frame(width: fixedWidth)
+        .accessibilityLabel(title)
     }
 }
 

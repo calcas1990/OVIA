@@ -182,15 +182,20 @@ struct OVIAIcon: View {
 }
 
 struct IconActionStyle: ButtonStyle {
+    var dimWhenDisabled: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        Feedback(label: configuration.label, pressed: configuration.isPressed, reduced: reduced, enabled: enabled)
+        Feedback(label: configuration.label,
+                 pressed: configuration.isPressed,
+                 reduced: reduced,
+                 enabled: enabled,
+                 dimWhenDisabled: dimWhenDisabled)
     }
 
     private struct Feedback: View {
         let label: ButtonStyleConfiguration.Label
-        let pressed, reduced, enabled: Bool
+        let pressed, reduced, enabled, dimWhenDisabled: Bool
         @State private var hovered = false
 
         var body: some View {
@@ -200,7 +205,7 @@ struct IconActionStyle: ButtonStyle {
             .onHover { hovered = $0 }
             .background(.primary.opacity(pressed ? 0.12 : hovered && enabled ? 0.07 : 0), in: Circle())
             .scaleEffect(pressed && !reduced ? 0.94 : 1)
-            .opacity(enabled ? 1 : 0.4)
+            .opacity(enabled || !dimWhenDisabled ? 1 : 0.4)
             .animation(reduced ? nil : .easeOut(duration: 0.08), value: pressed)
             .animation(reduced ? nil : .easeOut(duration: 0.12), value: hovered)
         }

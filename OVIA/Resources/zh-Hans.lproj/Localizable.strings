@@ -263,3 +263,5 @@
 "Include ⌘, ⌃, or ⌥, or press F1–F19." = "请搭配 ⌘、⌃ 或 ⌥ 修饰键，或直接按 F1–F19。";
 "Already assigned to \"%@\"." = "已分配给「%@」。";
 "In use by macOS or another app" = "正被系统或其他应用占用";
+"Choose applications from your Mac to add" = "从本机选择并添加应用";
+"Rescan installed applications" = "重新扫描已安装的应用";

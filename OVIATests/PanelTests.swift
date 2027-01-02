@@ -1061,15 +1061,15 @@ final class PanelTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(250))
 
         // 2. Left Organize window directly renders the finished Window Mode header (with 48pt Search Bar!),
-        //    and right Unorganized window holds the toolbar capsule with width >= 452pt.
+        //    and right Unorganized window holds the 7-icon toolbar capsule with width >= 480pt.
         let mainGlass = try XCTUnwrap(host.main as? GlassWindow)
         let libGlass = try XCTUnwrap(host.library as? GlassWindow)
         mainGlass.contentView?.layoutSubtreeIfNeeded()
         libGlass.contentView?.layoutSubtreeIfNeeded()
         XCTAssertNotNil(mainGlass.searchCapsuleRectInWindow(fullScreen: false),
                         "Main Organize window must use the finished Window Mode header with Search Bar")
-        XCTAssertGreaterThanOrEqual(libGlass.frame.width, 452)
-        XCTAssertGreaterThanOrEqual(libGlass.minSize.width, 452)
+        XCTAssertGreaterThanOrEqual(libGlass.frame.width, 480)
+        XCTAssertGreaterThanOrEqual(libGlass.minSize.width, 480)
 
         func sendWheel(_ dy: Int32) throws {
             let screenPt = mainGlass.convertPoint(toScreen: CGPoint(x: mainGlass.frame.width * 0.5, y: 28))
@@ -1113,5 +1113,260 @@ final class PanelTests: XCTestCase {
         XCTAssertFalse(s.editing)
         XCTAssertEqual(s.state.active.pages.map { $0.map(\.id) }, [[ids[1]]],
                        "Finishing Organize must strip all blank pages and NOT force-append unplaced apps")
+    }
+
+    @MainActor func testLibraryWindowMinWidthClamp480Quick340AndToolbarCapsuleWidths() async throws {
+        let dir = TestPaths.unique("LibraryClampAndCapsules")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let host = Controller()
+        let s = Session(directory: dir)
+        host.s = s
+        s.host = host
+        s.state.preferences.roots = [URL(fileURLWithPath: "/System/Applications")]
+        s.state.preferences.animate = false
+        s.start()
+        for _ in 0..<100 where !s.index.ready { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(s.index.ready)
+        defer {
+            host.closeSurfaces()
+            s.index.stop()
+        }
+
+        let screen = Windows.display
+        let visible = screen.visibleFrame
+        let expectedDefaultLibW = min(500, max(480, visible.width * 0.32))
+
+        // 1. Default restored("library") width must follow min(500, max(480, v.width * 0.32)).
+        let defaultFrame = host.restored("library", screen: screen)
+        XCTAssertEqual(defaultFrame.width, min(visible.width, expectedDefaultLibW), accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(defaultFrame.width, min(visible.width, 480))
+
+        // 2. Persisted narrow frames (< 480pt) in either generic or per-screen key must clamp up to 480pt.
+        let narrowSaved = CGRect(x: visible.midX - 210, y: visible.midY - 220, width: 420, height: 500)
+        s.state.frames["library"] = narrowSaved
+        let clampedGeneric = host.restored("library", screen: screen)
+        XCTAssertEqual(clampedGeneric.width, min(visible.width, 480), accuracy: 0.5)
+
+        s.state.frames.removeValue(forKey: "library")
+        s.state.frames[host.frameKey("library", screen)] = CGRect(x: visible.minX + 40, y: visible.minY + 40, width: 452, height: 500)
+        let clampedPerScreen = host.restored("library", screen: screen)
+        XCTAssertEqual(clampedPerScreen.width, min(visible.width, 480), accuracy: 0.5)
+
+        // 3. Dual-window organize enforces minSize.width == 480 and frame.width >= 480.
+        host.organize(quick: false, empty: false)
+        try await Task.sleep(for: .milliseconds(150))
+        let dualLib = try XCTUnwrap(host.library)
+        XCTAssertEqual(dualLib.minSize.width, 480, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(dualLib.frame.width, min(visible.width, 480))
+
+        // 4. Measure exact SwiftUI capsule widths for all 3 organizer toolbar configurations.
+        let dualCapsuleHost = NSHostingController(
+            rootView: OrganizerToolbarCapsule(s: s, includeLibraryActions: true, includeSavePreset: true)
+        )
+        let dualCapsuleSize = dualCapsuleHost.sizeThatFits(in: CGSize(width: 400, height: 60))
+        XCTAssertEqual(dualCapsuleSize.width, 242, accuracy: 0.5, "7-icon dual-window toolbar capsule must be exactly 242pt")
+        XCTAssertEqual(dualCapsuleSize.height, 34, accuracy: 0.5)
+
+        let quickBubbleCapsuleHost = NSHostingController(
+            rootView: OrganizerToolbarCapsule(s: s, includeLibraryActions: false, includeSavePreset: false)
+        )
+        let quickBubbleCapsuleSize = quickBubbleCapsuleHost.sizeThatFits(in: CGSize(width: 400, height: 60))
+        XCTAssertEqual(quickBubbleCapsuleSize.width, 141, accuracy: 0.5, "4-icon expanded bubble capsule must be 141pt without stray dividers")
+        XCTAssertEqual(quickBubbleCapsuleSize.height, 34, accuracy: 0.5)
+
+        let quickLibraryCapsuleHost = NSHostingController(
+            rootView: LibraryActionsToolbarCapsule(s: s)
+        )
+        let quickLibraryCapsuleSize = quickLibraryCapsuleHost.sizeThatFits(in: CGSize(width: 400, height: 60))
+        XCTAssertEqual(quickLibraryCapsuleSize.width, 72, accuracy: 0.5, "2-icon expanded right-window capsule must be exactly 72pt")
+        XCTAssertEqual(quickLibraryCapsuleSize.height, 34, accuracy: 0.5)
+
+        // Verify horizontal pixel budgets at minimum window widths.
+        XCTAssertGreaterThanOrEqual(480 - 88 - 8 - dualCapsuleSize.width - 16, 120)
+        XCTAssertGreaterThanOrEqual(340 - 88 - 8 - quickLibraryCapsuleSize.width - 16, 120)
+
+        // 5. Expanded organize preserves 340pt minimum width on the right-hand library window.
+        host.endEdit(save: false)
+        host.organize(quick: true, empty: false)
+        try await Task.sleep(for: .milliseconds(150))
+        let quickLib = try XCTUnwrap(host.library)
+        XCTAssertEqual(quickLib.minSize.width, 340, accuracy: 0.5)
+    }
+
+    @MainActor func testToolbarCapsulesZeroWidthJitterAcrossRefreshStatesAndSearchBarNetWidth() throws {
+        let dir = TestPaths.unique("CapsuleStatesAndSearchWidth")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let host = Controller()
+        let s = Session(directory: dir)
+        host.s = s
+        s.host = host
+        defer { s.index.stop() }
+
+        // 1. Verify 7-icon (242pt) and 2-icon (72pt) capsules maintain exact width & height
+        //    across idle, active scanning spinner, and 2-second accent highlight states.
+        let states: [(name: String, refreshing: Bool, justRefreshed: Bool)] = [
+            ("idle", false, false),
+            ("refreshing", true, false),
+            ("highlighted", false, true)
+        ]
+        for state in states {
+            s.isRefreshingApps = state.refreshing
+            s.didJustRefreshApps = state.justRefreshed
+
+            let dualHost = NSHostingController(
+                rootView: OrganizerToolbarCapsule(s: s, includeLibraryActions: true, includeSavePreset: true)
+            )
+            let dualSize = dualHost.sizeThatFits(in: CGSize(width: 400, height: 60))
+            XCTAssertEqual(dualSize.width, 242, accuracy: 0.5, "7-icon capsule width jittered in \(state.name) state")
+            XCTAssertEqual(dualSize.height, 34, accuracy: 0.5, "7-icon capsule height jittered in \(state.name) state")
+
+            let quickHost = NSHostingController(rootView: LibraryActionsToolbarCapsule(s: s))
+            let quickSize = quickHost.sizeThatFits(in: CGSize(width: 400, height: 60))
+            XCTAssertEqual(quickSize.width, 72, accuracy: 0.5, "2-icon capsule width jittered in \(state.name) state")
+            XCTAssertEqual(quickSize.height, 34, accuracy: 0.5, "2-icon capsule height jittered in \(state.name) state")
+        }
+        s.isRefreshingApps = false
+        s.didJustRefreshApps = false
+
+        // 2. Mount real LibraryView inside NSHostingView at exact minimum widths (480pt dual / 340pt expanded)
+        //    and verify actual laid-out search capsule net width >= 120pt with zero overlap.
+        func findTextFields(in view: NSView) -> [NSTextField] {
+            var out: [NSTextField] = []
+            if let tf = view as? NSTextField, tf.isEditable { out.append(tf) }
+            for sub in view.subviews { out.append(contentsOf: findTextFields(in: sub)) }
+            return out
+        }
+
+        func findButtons(in view: NSView) -> [NSButton] {
+            var out: [NSButton] = []
+            if let btn = view as? NSButton { out.append(btn) }
+            for sub in view.subviews { out.append(contentsOf: findButtons(in: sub)) }
+            return out
+        }
+
+        let cases: [(width: CGFloat, quick: Bool, expectedCapsuleNet: CGFloat)] = [
+            (480, false, 126),
+            (340, true, 156)
+        ]
+        for testCase in cases {
+            let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: testCase.width, height: 480),
+                               styleMask: [.titled, .closable, .resizable],
+                               backing: .buffered,
+                               defer: false)
+            win.isReleasedWhenClosed = false
+            defer {
+                win.contentView = nil
+                win.close()
+            }
+            var query = ""
+            let view = LibraryView(
+                index: s.index,
+                query: Binding(get: { query }, set: { query = $0 }),
+                layout: s.layout,
+                aliases: [:],
+                add: { _ in },
+                remove: { _ in },
+                files: { _ in },
+                unhide: { _ in },
+                motion: false,
+                quickOrganize: testCase.quick,
+                organizerSession: s
+            )
+            let hosting = NSHostingView(rootView: view)
+            hosting.frame = win.contentView!.bounds
+            win.contentView = hosting
+            win.layoutIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.12))
+            hosting.layoutSubtreeIfNeeded()
+
+            let fields = findTextFields(in: hosting)
+            let searchField = try XCTUnwrap(fields.first, "Expected search NSTextField at width \(testCase.width)")
+            let fieldRect = searchField.convert(searchField.bounds, to: hosting)
+            XCTAssertGreaterThan(fieldRect.width, 60, "Search text field squeezed too narrow at \(testCase.width)pt")
+
+            let buttons = findButtons(in: hosting)
+                .map { $0.convert($0.bounds, to: hosting) }
+                .filter { $0.width >= 20 && $0.minX > fieldRect.maxX }
+            if let leftmostButtonMinX = buttons.map(\.minX).min() {
+                // Toolbar capsule starts 6pt left of its first 28pt button, separated by 8pt from search capsule (which starts at x=88).
+                let measuredSearchCapsuleWidth = (leftmostButtonMinX - 6 - 8) - 88
+                XCTAssertGreaterThanOrEqual(measuredSearchCapsuleWidth, 120,
+                                            "Laid-out search capsule width must be >= 120pt at \(testCase.width)pt")
+                XCTAssertEqual(measuredSearchCapsuleWidth, testCase.expectedCapsuleNet, accuracy: 2.0)
+                XCTAssertLessThan(fieldRect.maxX, leftmostButtonMinX - 6, "Search field must never overlap toolbar capsule")
+            } else {
+                // Fallback geometric assertion using search field bounds (+10pt leading padding +16pt icon +6pt spacing +10pt trailing padding = 42pt)
+                let inferredCapsuleWidth = fieldRect.width + 42
+                XCTAssertGreaterThanOrEqual(inferredCapsuleWidth, 120,
+                                            "Search capsule width must be >= 120pt at \(testCase.width)pt")
+                XCTAssertEqual(inferredCapsuleWidth, testCase.expectedCapsuleNet, accuracy: 4.0)
+            }
+        }
+    }
+
+    @MainActor func testGlassWindowReduceTransparencyTogglePreservesContentHostFrame() throws {
+        let dir = TestPaths.unique("GlassReduceTransparencyToggle")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let host = Controller()
+        let s = Session(directory: dir)
+        host.s = s
+        s.host = host
+        defer { s.index.stop() }
+
+        let window = GlassWindow(contentRect: CGRect(x: 160, y: 160, width: 480, height: 624),
+                                 title: tr("Unorganized"))
+        defer {
+            window.installContent(nil)
+            window.close()
+        }
+        let hosted = NSHostingView(rootView: LibraryWindow(s: s))
+        hosted.sizingOptions = []
+        window.installContent(hosted)
+        let shell = window.glassContainer
+
+        func assertHostedFillsShell(_ phase: String, expectReduced: Bool) {
+            shell.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(shell.bounds.width, 0, "\(phase): shell bounds width must be > 0")
+            XCTAssertGreaterThan(shell.bounds.height, 0, "\(phase): shell bounds height must be > 0")
+            XCTAssertEqual(shell.contentHostView.frame, shell.bounds,
+                           "\(phase): contentHost must fill shell.bounds without collapsing to 0x0")
+            XCTAssertEqual(hosted.frame, shell.contentHostView.bounds,
+                           "\(phase): hosted NSHostingView must fill contentHost.bounds")
+            if expectReduced {
+                XCTAssertTrue(shell.contentHostView.translatesAutoresizingMaskIntoConstraints,
+                              "\(phase): contentHost must restore translatesAutoresizingMaskIntoConstraints = true inside fallbackView")
+            }
+        }
+
+        // Transparent -> Reduced Transparency -> Resize while Reduced -> Transparent -> Reduced again
+        shell.applyTransparencyMode(reduced: false)
+        assertHostedFillsShell("initial-transparent", expectReduced: false)
+
+        shell.applyTransparencyMode(reduced: true)
+        assertHostedFillsShell("toggled-reduced-1", expectReduced: true)
+
+        window.setFrame(CGRect(x: 160, y: 160, width: 520, height: 660), display: true)
+        assertHostedFillsShell("resized-while-reduced", expectReduced: true)
+
+        shell.applyTransparencyMode(reduced: false)
+        assertHostedFillsShell("toggled-back-transparent", expectReduced: false)
+
+        shell.applyTransparencyMode(reduced: true)
+        assertHostedFillsShell("toggled-reduced-2", expectReduced: true)
+
+        // Reinstalling hosted content while already in Reduced Transparency must also fill bounds immediately.
+        let reinstalled = NSHostingView(rootView: LibraryWindow(s: s))
+        reinstalled.sizingOptions = []
+        window.installContent(reinstalled)
+        shell.layoutSubtreeIfNeeded()
+        XCTAssertEqual(shell.contentHostView.frame, shell.bounds)
+        XCTAssertEqual(reinstalled.frame, shell.contentHostView.bounds)
+        XCTAssertTrue(shell.contentHostView.translatesAutoresizingMaskIntoConstraints)
     }
 }

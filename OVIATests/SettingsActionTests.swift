@@ -157,4 +157,84 @@ final class SettingsActionTests: XCTestCase {
             XCTAssertFalse(sv.hasHorizontalScroller)
         }
     }
+
+    @MainActor func testRefreshingAppsDisablesSettingsRefreshButtonsAndMenuValidation() throws {
+        let dir = TestPaths.unique("RefreshingDisableSync")
+        let host = Controller()
+        let session = Session(directory: dir)
+        host.s = session
+        session.host = host
+        let previousMainMenu = NSApp.mainMenu
+        defer {
+            NSApp.mainMenu = previousMainMenu
+            session.index.stop()
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        // 1. Validate AppKit menu items across Dock, Status Bar, and Main Menu (`⌘R`).
+        host.menus()
+        let dock = host.dockMenu()
+        let status = host.statusMenu()
+        let appSubmenu = try XCTUnwrap(NSApp.mainMenu?.items.first?.submenu)
+
+        let refreshItems = [dock, status, appSubmenu].compactMap { menu in
+            menu.items.first { ($0.representedObject as? String) == "refreshApps" }
+        }
+        XCTAssertEqual(refreshItems.count, 3, "Expected refreshApps item in Dock, Status, and App menus")
+        let organizeItem = try XCTUnwrap(dock.items.first { ($0.representedObject as? String) == "organize" })
+
+        session.isRefreshingApps = false
+        for item in refreshItems {
+            XCTAssertTrue(host.validateMenuItem(item), "refreshApps menu item should be enabled when idle")
+        }
+        XCTAssertTrue(host.validateMenuItem(organizeItem))
+
+        session.isRefreshingApps = true
+        for item in refreshItems {
+            XCTAssertFalse(host.validateMenuItem(item), "refreshApps menu item must disable while scanning")
+        }
+        XCTAssertTrue(host.validateMenuItem(organizeItem), "Non-refresh menu items must remain enabled")
+
+        // 2. Verify BOTH SettingsView refresh entries (Organize & Presets custom apps grid and
+        //    Data & Backups app folders grid) stay strictly synchronized with `session.isRefreshingApps`
+        //    and `session.didJustRefreshApps`, and render cleanly in SettingsActionGrid.
+        let refreshTitle = tr("Refresh Apps")
+        let refreshedTitle = tr("App list refreshed")
+        for isRefreshing in [false, true, false] {
+            session.isRefreshingApps = isRefreshing
+            session.didJustRefreshApps = false
+
+            let customItems = SettingsView.customAppsActionItems(s: session, host: host)
+            let customRefresh = try XCTUnwrap(customItems.first { $0.title == refreshTitle })
+            XCTAssertEqual(customRefresh.disabled, isRefreshing,
+                           "Organize & Presets Refresh Apps disabled state must match isRefreshingApps=\(isRefreshing)")
+            XCTAssertFalse(customItems[0].disabled, "Add Applications must remain enabled while refreshing")
+
+            let folderItems = SettingsView.appFoldersActionItems(s: session, host: host, cacheCleared: false) {}
+            let folderRefresh = try XCTUnwrap(folderItems.first { $0.title == refreshTitle })
+            XCTAssertEqual(folderRefresh.disabled, isRefreshing,
+                           "Data & Backups Refresh Apps disabled state must match isRefreshingApps=\(isRefreshing)")
+            XCTAssertFalse(folderItems[0].disabled, "Add folder must remain enabled while refreshing")
+            XCTAssertFalse(folderItems[2].disabled, "Clear icon cache must remain enabled while refreshing")
+
+            for (cols, items, label) in [
+                (2, customItems, "Organize & Presets"),
+                (3, folderItems, "Data & Backups")
+            ] {
+                let grid = NSHostingView(rootView: SettingsActionGrid(preferredColumns: cols, fallbackColumns: 2, items: items))
+                grid.frame = NSRect(x: 0, y: 0, width: 520, height: 120)
+                grid.layoutSubtreeIfNeeded()
+                XCTAssertGreaterThan(grid.fittingSize.width, 0, "Expected non-empty grid in \(label)")
+                XCTAssertLessThanOrEqual(grid.fittingSize.height, 120, "Grid height overflow in \(label)")
+            }
+        }
+
+        // Verify post-refresh feedback state keeps both buttons enabled with refreshed title.
+        session.isRefreshingApps = false
+        session.didJustRefreshApps = true
+        let customAfter = try XCTUnwrap(SettingsView.customAppsActionItems(s: session, host: host).first { $0.title == refreshedTitle })
+        let folderAfter = try XCTUnwrap(SettingsView.appFoldersActionItems(s: session, host: host, cacheCleared: false) {}.first { $0.title == refreshedTitle })
+        XCTAssertFalse(customAfter.disabled)
+        XCTAssertFalse(folderAfter.disabled)
+    }
 }

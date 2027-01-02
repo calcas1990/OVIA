@@ -261,3 +261,5 @@
 "Include ⌘, ⌃, or ⌥, or press F1–F19." = "⌘ / ⌃ / ⌥ と組み合わせるか、F1–F19 を押してください。";
 "Already assigned to \"%@\"." = "すでに「%@」に割り当てられています。";
 "In use by macOS or another app" = "macOS または他のアプリで使用中";
+"Choose applications from your Mac to add" = "Mac から追加するアプリを選択";
+"Rescan installed applications" = "インストール済みアプリを再スキャン";

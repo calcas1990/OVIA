@@ -480,6 +480,7 @@ final class ShortcutRegistrar: ObservableObject {
     @Published private(set) var isPaused = false
 
     private var desiredShortcuts: [String: Shortcut] = [:]
+    private var pauseTokens = Set<UUID>()
     private var registered: [String: (shortcut: Shortcut, token: UInt32, ref: EventHotKeyRef)] = [:]
     private var doubleTapTargets: [DoubleTapModifier: String] = [:]
     private var doubleTapDetector = DoubleTapModifierDetector()
@@ -497,16 +498,29 @@ final class ShortcutRegistrar: ObservableObject {
 
     /// Temporarily suspends all global hotkeys and double-tap modifier monitors while recording
     /// a shortcut so pressing an active trigger never accidentally toggles OVIA mid-recording.
-    func setPaused(_ paused: Bool) {
-        guard paused != isPaused else { return }
-        isPaused = paused
-        if paused {
-            unregisterAllActiveHotKeys()
-            doubleTapTargets.removeAll()
-            updateDoubleTapMonitors()
-        } else {
-            syncActiveBindings()
-        }
+    /// Uses reference-counted tokens so switching popovers across rows never prematurely resumes.
+    func beginPause(_ id: UUID) {
+        let wasEmpty = pauseTokens.isEmpty
+        pauseTokens.insert(id)
+        guard wasEmpty else { return }
+        isPaused = true
+        unregisterAllActiveHotKeys()
+        doubleTapTargets.removeAll()
+        updateDoubleTapMonitors()
+    }
+
+    func endPause(_ id: UUID) {
+        guard pauseTokens.remove(id) != nil, pauseTokens.isEmpty else { return }
+        isPaused = false
+        syncActiveBindings()
+    }
+
+    func resumeAll() {
+        let hadPause = !pauseTokens.isEmpty || isPaused
+        pauseTokens.removeAll()
+        guard hadPause else { return }
+        isPaused = false
+        syncActiveBindings()
     }
 
     func apply(_ shortcuts: [String: Shortcut]) {
@@ -694,7 +708,6 @@ struct ShortcutSettings: View {
                         set: { isOpen in
                             if !isOpen && editing == id {
                                 editing = nil
-                                registrar.setPaused(false)
                             }
                         }
                     )) {
@@ -712,12 +725,10 @@ struct ShortcutSettings: View {
                                     shortcuts.removeValue(forKey: id)
                                 }
                                 editing = nil
-                                registrar.setPaused(false)
                                 registrar.apply(shortcuts)
                             },
                             onCancel: {
                                 editing = nil
-                                registrar.setPaused(false)
                             }
                         )
                     }
@@ -737,7 +748,7 @@ struct ShortcutSettings: View {
             if editing != nil {
                 editing = nil
             }
-            registrar.setPaused(false)
+            registrar.resumeAll()
         }
     }
 }
@@ -752,6 +763,7 @@ private struct ShortcutRecorderPopover: View {
     let onCommit: (Shortcut?) -> Void
     let onCancel: () -> Void
 
+    @State private var pauseID = UUID()
     @State private var draft: Shortcut?
     @State private var isRecording = true
     @State private var liveModifiers: UInt32 = 0
@@ -890,6 +902,7 @@ private struct ShortcutRecorderPopover: View {
 
                 if isRecording {
                     Button {
+                        registrar.endPause(pauseID)
                         onCancel()
                     } label: {
                         Text(tr("Cancel")).frame(minWidth: 72)
@@ -903,6 +916,7 @@ private struct ShortcutRecorderPopover: View {
                     .disabled(conflictingTargetTitle != nil)
                 } else {
                     Button {
+                        registrar.endPause(pauseID)
                         onCancel()
                     } label: {
                         Text(tr("Cancel")).frame(minWidth: 72)
@@ -922,7 +936,7 @@ private struct ShortcutRecorderPopover: View {
         }
         .padding(16)
         .frame(width: 376)
-        .background(
+        .background {
             ShortcutKeyCaptureView(
                 isRecording: $isRecording,
                 liveModifiers: $liveModifiers,
@@ -946,12 +960,12 @@ private struct ShortcutRecorderPopover: View {
                 }
             )
             .frame(width: 0, height: 0)
-        )
+        }
         .onAppear {
-            registrar.setPaused(true)
+            registrar.beginPause(pauseID)
         }
         .onDisappear {
-            registrar.setPaused(false)
+            registrar.endPause(pauseID)
         }
     }
 
@@ -1063,6 +1077,7 @@ private struct ShortcutRecorderPopover: View {
 
     private func commitIfAllowed() {
         guard conflictingTargetTitle == nil else { return }
+        registrar.endPause(pauseID)
         onCommit(draft)
     }
 }

@@ -52,13 +52,15 @@
 <a name="organize"></a>
 <p align="center"><sub>03 &nbsp; / &nbsp; DUAL-WINDOW ORGANIZE MODE</sub></p>
 <h2 align="center">Two windows, effortless curation</h2>
-<p align="center">Press <code>⌘E</code> to open a dedicated dual-window workspace. Your live finished layout stays on the left (with a persistent trailing blank page reachable via scroll wheel);<br>every unplaced app waits on the right alongside the 5-icon glass toolbar capsule and quick <strong>Add Applications</strong> / <strong>Refresh Apps</strong> pills — strictly mutually exclusive, including apps inside folders.<br>Click monochrome <code>+</code> / <code>-</code> corner badges for instant placement or drag freely across windows, and commit only when you click the checkmark.</p>
+<p align="center">Press <code>⌘E</code> to open a dedicated dual-window workspace. Your live finished layout stays on the left (with a persistent trailing blank page reachable via scroll wheel);<br>every unplaced app waits on the right alongside a unified 3-group, 7-icon Liquid Glass toolbar capsule — strictly mutually exclusive, including apps inside folders.<br>Click monochrome <code>+</code> / <code>-</code> corner badges for instant placement or drag freely across windows, and commit only when you click the checkmark.</p>
 
 <img src="Docs/Assets/readme/organize-mode.webp" alt="OVIA Dual-Window Organize Mode" width="100%">
-<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; Left finished canvas with <code>-</code> badges &nbsp;·&nbsp; Right Unorganized library with 5-icon toolbar capsule, <code>+</code> badges, custom app tools &amp; soft fade masks</sub></p>
+<p align="center"><sub>ORGANIZE &nbsp; / &nbsp; Left finished canvas with <code>-</code> badges &nbsp;·&nbsp; Right Unorganized library with 3-group 7-icon Liquid Glass toolbar capsule, <code>+</code> badges &amp; soft fade masks</sub></p>
 
 | Capsule Action | Behavior |
 | :--- | :--- |
+| **Add Applications** | Opens a native file picker to add external `.app` bundles from any folder or drive into OVIA's catalog without moving or modifying the original app. |
+| **Refresh Apps** | Rescans installed apps, custom folders, and external apps in place (showing a compact inline spinner while scanning and a 2-second accent highlight on completion) while keeping pages and folders intact. |
 | **Put All Back** | Restores unplaced apps in canonical order — macOS system apps first, then starts a **brand-new page** for third-party apps so the two groups never mix. Zero blank pages when only one group is present. |
 | **Return All** | Moves all apps on the canvas back into the Unorganized library in one undoable step. |
 | **Save as Preset** | Saves your draft as a new named preset while leaving the original untouched. |
@@ -151,16 +153,16 @@ Requires macOS 26.0+ (macOS 26 / 27), Apple Silicon (`arm64`), and Xcode 26+ (Sw
 
 ```sh
 # Static analysis
-./script/build_and_run.sh analyze
+./Scripts/build_and_run.sh analyze
 
 # Debug unit, localization & lifecycle tests
-./script/build_and_run.sh test
+./Scripts/build_and_run.sh test
 
 # Release stress suite (verification only)
-./script/build_and_run.sh stress
+./Scripts/build_and_run.sh stress
 
 # Standalone Release build
-./script/build_and_run.sh release
+./Scripts/build_and_run.sh release
 
 # Package & verify the international UDZO DMG installer
 ./Scripts/package.sh
@@ -179,7 +181,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. Adding a language takes t
 
 1. Duplicate `OVIA/Resources/en.lproj/Localizable.strings` to `OVIA/Resources/<locale>.lproj/Localizable.strings` and translate all keys.
 2. Register the locale in `OVIA.xcodeproj/project.pbxproj` (`knownRegions`) and `AppLanguage` in `OVIA/Core/Localization.swift`.
-3. Run `./script/build_and_run.sh test` to verify 100% key parity, placeholder safety, ellipsis rules, and layout bounds.
+3. Run `./Scripts/build_and_run.sh test` to verify 100% key parity, placeholder safety, ellipsis rules, and layout bounds.
 
 </details>
 

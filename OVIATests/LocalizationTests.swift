@@ -55,8 +55,12 @@ final class LocalizationTests: XCTestCase {
         XCTAssertTrue(enKeySet.contains("Clear History"))
         XCTAssertTrue(enKeySet.contains("Put All Back"))
         XCTAssertTrue(enKeySet.contains("Put all unorganized apps back"))
+        XCTAssertTrue(enKeySet.contains("Add Applications"))
+        XCTAssertTrue(enKeySet.contains("Choose applications from your Mac to add"))
         XCTAssertTrue(enKeySet.contains("Refresh Apps"))
+        XCTAssertTrue(enKeySet.contains("Rescan installed applications"))
         XCTAssertTrue(enKeySet.contains("App list refreshed"))
+        XCTAssertEqual(enKeySet.count, 264)
         XCTAssertTrue(enKeySet.contains("Custom Apps"))
         XCTAssertTrue(enKeySet.contains("Remove from Custom Apps"))
         for shortcutKey in [

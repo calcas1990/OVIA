@@ -25,6 +25,7 @@ final class Session: ObservableObject {
     @Published var autoRenameFolderID: UUID?
     @Published var issue: String?
     @Published var history: [URL] = []
+    @Published var isRefreshingApps = false
     @Published var didJustRefreshApps = false
     @Published var showRefreshHUD = false
     let index: ApplicationIndex
@@ -35,6 +36,7 @@ final class Session: ObservableObject {
     var previous: [Layout] = [], future: [Layout] = []
     var pending: DispatchWorkItem?
     private var refreshFeedbackTask: Task<Void, Never>?
+    private var refreshFeedbackGeneration: UInt64 = 0
     var loadFailed = false
     var savingError = false
     var pageBeforeSearch = 0
@@ -331,10 +333,7 @@ final class Session: ObservableObject {
     }
 
     var customAppPathsSet: Set<String> {
-        Set(prefs.customApps.flatMap { [
-            $0.standardizedFileURL.path.lowercased(),
-            AppDiscovery.canonicalFileURL($0).path.lowercased()
-        ] })
+        Set(prefs.customApps.map { $0.standardizedFileURL.path.lowercased() })
     }
 
     func isCustomApp(_ record: AppRecord) -> Bool {
@@ -399,13 +398,21 @@ final class Session: ObservableObject {
     /// Manually rescans all system directories, user app folders, and custom app paths,
     /// syncing newly installed apps, pruning uninstalled stale entries, and emitting lightweight feedback.
     func refreshApps(showHUD: Bool = false, completion: (() -> Void)? = nil) {
+        guard !isRefreshingApps else { return }
+        isRefreshingApps = true
+        refreshFeedbackGeneration &+= 1
+        refreshFeedbackTask?.cancel()
+        refreshFeedbackTask = nil
+        didJustRefreshApps = false
+        showRefreshHUD = false
         index.clearCache()
-        index.updateCustomApps(prefs.customApps)
+        index.updateScope(roots: prefs.roots, customApps: prefs.customApps)
         index.rescan { [weak self] in
             guard let self else {
                 completion?()
                 return
             }
+            self.isRefreshingApps = false
             self.pruneUninstalledEntries()
             self.reconcile()
             self.triggerRefreshFeedback(showHUD: showHUD)
@@ -414,14 +421,17 @@ final class Session: ObservableObject {
     }
 
     private func triggerRefreshFeedback(showHUD: Bool) {
-        didJustRefreshApps = true
-        if showHUD { showRefreshHUD = true }
         refreshFeedbackTask?.cancel()
+        refreshFeedbackGeneration &+= 1
+        let generation = refreshFeedbackGeneration
+        didJustRefreshApps = true
+        showRefreshHUD = showHUD
         refreshFeedbackTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(2000))
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.refreshFeedbackGeneration == generation else { return }
             self.didJustRefreshApps = false
             self.showRefreshHUD = false
+            self.refreshFeedbackTask = nil
         }
     }
 

@@ -323,11 +323,12 @@ final class ShortcutTests: XCTestCase {
         XCTAssertFalse(registrar.isPaused)
         XCTAssertFalse(registrar.conflicts.contains(presetA))
 
-        registrar.setPaused(true)
+        let pauseToken = UUID()
+        registrar.beginPause(pauseToken)
         XCTAssertTrue(registrar.isPaused)
 
         // Symmetrical resume restores bindings cleanly
-        registrar.setPaused(false)
+        registrar.endPause(pauseToken)
         XCTAssertFalse(registrar.isPaused)
         XCTAssertFalse(registrar.conflicts.contains(presetA))
 
@@ -340,5 +341,80 @@ final class ShortcutTests: XCTestCase {
 
         registrar.apply([:])
         XCTAssertTrue(registrar.conflicts.isEmpty)
+    }
+
+    @MainActor
+    func testRegistrarPauseTokenRefCountCrossRowSwitchAndLifecycleRecovery() {
+        let dir = TestPaths.unique("ShortcutPauseLifecycle")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let host = Controller()
+        let session = Session(directory: dir)
+        host.s = session
+        session.host = host
+        defer { session.index.stop() }
+
+        let registrar = host.registrar
+        registrar.apply([Preferences.primaryShortcutKey: .doubleTap(.option)])
+        XCTAssertFalse(registrar.isPaused)
+
+        // 1. Cross-row popover switch: Row B opens before Row A disappears;
+        //    Row A's endPause must NOT prematurely resume hotkeys while Row B is still recording.
+        let tokenRowA = UUID()
+        let tokenRowB = UUID()
+        registrar.beginPause(tokenRowA)
+        XCTAssertTrue(registrar.isPaused)
+
+        registrar.beginPause(tokenRowB)
+        XCTAssertTrue(registrar.isPaused)
+
+        registrar.endPause(tokenRowA)
+        XCTAssertTrue(registrar.isPaused, "Ending Row A's token must keep registrar paused while Row B holds its token")
+
+        // Duplicate endPause for an already-released token is an idempotent no-op.
+        registrar.endPause(tokenRowA)
+        XCTAssertTrue(registrar.isPaused)
+
+        registrar.endPause(tokenRowB)
+        XCTAssertFalse(registrar.isPaused, "Releasing the final token must restore global hotkeys")
+        XCTAssertTrue(registrar.conflicts.isEmpty)
+
+        // 2. Closing the Settings window via windowWillClose tears down contentView and forces resumeAll().
+        let settingsWin1 = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
+                                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        settingsWin1.isReleasedWhenClosed = false
+        settingsWin1.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 520))
+        host.settings = settingsWin1
+        registrar.beginPause(UUID())
+        XCTAssertTrue(registrar.isPaused)
+
+        host.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: settingsWin1))
+        XCTAssertNil(host.settings)
+        XCTAssertNil(settingsWin1.contentView, "windowWillClose must clear Settings contentView to tear down capture monitors")
+        XCTAssertFalse(registrar.isPaused, "windowWillClose must unconditionally resume hotkeys")
+        settingsWin1.close()
+
+        // Also verify windowShouldClose path (user clicking red close button / Cmd+W).
+        let settingsWin2 = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
+                                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        settingsWin2.isReleasedWhenClosed = false
+        settingsWin2.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 520))
+        host.settings = settingsWin2
+        registrar.beginPause(UUID())
+        XCTAssertTrue(registrar.isPaused)
+
+        XCTAssertTrue(host.windowShouldClose(settingsWin2))
+        XCTAssertNil(host.settings)
+        XCTAssertNil(settingsWin2.contentView)
+        XCTAssertFalse(registrar.isPaused, "windowShouldClose on Settings must unconditionally resume hotkeys")
+        settingsWin2.close()
+
+        // 3. App switching to background (applicationDidResignActive) clears all pause tokens and resumes hotkeys.
+        registrar.beginPause(UUID())
+        registrar.beginPause(UUID())
+        XCTAssertTrue(registrar.isPaused)
+
+        host.applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
+        XCTAssertFalse(registrar.isPaused, "applicationDidResignActive must resume all paused shortcut tokens")
     }
 }

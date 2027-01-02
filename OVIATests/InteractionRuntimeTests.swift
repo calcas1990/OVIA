@@ -259,6 +259,7 @@ final class InteractionRuntimeTests: XCTestCase {
         host.s = s
         s.host = host
         s.state.preferences.roots = [URL(fileURLWithPath: "/System/Applications")]
+        s.state.preferences.animate = false
         s.state.preferences.pinned = true
         s.state.preferences.gaps = false
         s.start()
@@ -305,6 +306,8 @@ final class InteractionRuntimeTests: XCTestCase {
 
             let window = try XCTUnwrap(host.main, "Missing main window for \(surfaceCase)")
             let surface = try XCTUnwrap(window.contentView)
+            surface.layoutSubtreeIfNeeded()
+            try await pause(50)
             surface.layoutSubtreeIfNeeded()
             window.makeFirstResponder(nil)
             let grid = try XCTUnwrap(findMainInput(surface), "Missing main grid for \(surfaceCase)")
@@ -424,6 +427,7 @@ final class InteractionRuntimeTests: XCTestCase {
         host.s = s
         s.host = host
         s.state.preferences.roots = [URL(fileURLWithPath: "/System/Applications")]
+        s.state.preferences.animate = false
         s.state.preferences.pinned = true
         s.state.preferences.gaps = false
         s.start()
@@ -468,6 +472,8 @@ final class InteractionRuntimeTests: XCTestCase {
 
             let window = try XCTUnwrap(host.main, "Missing window for \(surfaceCase)")
             let surface = try XCTUnwrap(window.contentView)
+            surface.layoutSubtreeIfNeeded()
+            try await pause(50)
             surface.layoutSubtreeIfNeeded()
             window.makeFirstResponder(nil)
             let grid = try XCTUnwrap(findMainInput(surface), "Missing main grid for \(surfaceCase)")

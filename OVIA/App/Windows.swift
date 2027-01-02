@@ -549,9 +549,15 @@ final class GlassWindowShellView: NSView {
         resizeOverlay.targetWindow = window
     }
 
+    var contentHostView: NSView { contentHost }
+
     func setHostedContent(_ view: NSView?) {
         contentHost.subviews.forEach { $0.removeFromSuperview() }
         guard let view else { return }
+        if contentHost.superview === fallbackView {
+            contentHost.translatesAutoresizingMaskIntoConstraints = true
+            contentHost.autoresizingMask = [.width, .height]
+        }
         contentHost.frame = bounds
         view.translatesAutoresizingMaskIntoConstraints = true
         view.autoresizingMask = [.width, .height]
@@ -565,7 +571,11 @@ final class GlassWindowShellView: NSView {
         super.layout()
         glassView.frame = bounds
         fallbackView.frame = bounds
-        contentHost.frame = bounds
+        if contentHost.superview === fallbackView {
+            contentHost.translatesAutoresizingMaskIntoConstraints = true
+            contentHost.autoresizingMask = [.width, .height]
+            contentHost.frame = bounds
+        }
         for sub in contentHost.subviews {
             sub.frame = contentHost.bounds
         }
@@ -584,7 +594,7 @@ final class GlassWindowShellView: NSView {
 
     func refreshAppearance() {
         applyAppearance()
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+        if !fallbackView.isHidden || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 fallbackView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
             }
@@ -599,7 +609,10 @@ final class GlassWindowShellView: NSView {
     }
 
     private func applyTransparencyMode() {
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        applyTransparencyMode(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+    }
+
+    func applyTransparencyMode(reduced: Bool) {
         glassView.isHidden = reduced
         // Ensure contentHost stays mounted inside the active backing view with exact frame,
         // and detach fallbackView completely when Liquid Glass is active.
@@ -611,8 +624,18 @@ final class GlassWindowShellView: NSView {
             fallbackView.isHidden = false
             if contentHost.superview !== fallbackView {
                 glassView.contentView = nil
+                contentHost.removeFromSuperview()
+                contentHost.translatesAutoresizingMaskIntoConstraints = true
+                contentHost.autoresizingMask = [.width, .height]
                 contentHost.frame = bounds
                 fallbackView.addSubview(contentHost)
+            } else {
+                contentHost.translatesAutoresizingMaskIntoConstraints = true
+                contentHost.autoresizingMask = [.width, .height]
+                contentHost.frame = bounds
+            }
+            for sub in contentHost.subviews {
+                sub.frame = contentHost.bounds
             }
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 fallbackView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
@@ -622,12 +645,19 @@ final class GlassWindowShellView: NSView {
             fallbackView.removeFromSuperview()
             if glassView.contentView !== contentHost {
                 contentHost.removeFromSuperview()
+                contentHost.translatesAutoresizingMaskIntoConstraints = true
+                contentHost.autoresizingMask = [.width, .height]
                 contentHost.frame = bounds
                 glassView.contentView = contentHost
+            }
+            for sub in contentHost.subviews {
+                sub.frame = contentHost.bounds
             }
         }
         applyCornerRadius()
         applyAppearance()
+        needsLayout = true
+        layoutSubtreeIfNeeded()
         window?.invalidateShadow()
     }
 

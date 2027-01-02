@@ -50,78 +50,43 @@ struct LibraryView: View {
         let ids = items.map(\.id)
         let removableIDs = placed.union(layout.pages.joined().filter(\.isFolder).map(\.id))
 
-        VStack(spacing: 4) {
+        VStack(spacing: 0) {
             // Top header bar aligned cleanly on the 30pt traffic-light centerline:
-            // holds both the Search capsule and (in Main-Canvas Organize) the 5-button toolbar capsule.
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    OVIAIcon(.search, size: 16).foregroundStyle(.secondary)
-                    TextField(tr("Search"), text: $query)
-                        .font(.system(size: 13))
-                        .textFieldStyle(.plain)
-                        .focused($searchFocused)
-                    if !query.isEmpty {
-                        Button { query = "" } label: { OVIAIcon(.cancel, size: 14).accessibilityLabel(tr("Cancel")) }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
+            // holds both the Search capsule and the icon-only toolbar capsule (7 icons in Dual-Window, 2 icons in Expanded).
+            GlassEffectContainer(spacing: 0) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        OVIAIcon(.search, size: 16).foregroundStyle(.secondary)
+                        TextField(tr("Search"), text: $query)
+                            .font(.system(size: 13))
+                            .textFieldStyle(.plain)
+                            .focused($searchFocused)
+                        if !query.isEmpty {
+                            Button { query = "" } label: { OVIAIcon(.cancel, size: 14).accessibilityLabel(tr("Cancel")) }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 120, maxWidth: .infinity)
+                    .frame(height: 34)
+                    .modifier(OrganizerCapsuleChrome())
+
+                    if let toolbarSession = organizerSession {
+                        if quickOrganize {
+                            LibraryActionsToolbarCapsule(s: toolbarSession)
+                        } else {
+                            OrganizerToolbarCapsule(s: toolbarSession, includeLibraryActions: true, includeSavePreset: true)
+                        }
                     }
                 }
-                .padding(.horizontal, 12)
-                .frame(minWidth: 120, maxWidth: quickOrganize ? 268 : .infinity)
-                .frame(height: 34)
-                .glassEffect(.regular, in: Capsule())
-
-                if !quickOrganize, let toolbarSession = organizerSession {
-                    OrganizerToolbarCapsule(s: toolbarSession, includeSavePreset: true)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: quickOrganize ? .center : .leading)
             .padding(.leading, 88)
-            .padding(.trailing, 18)
+            .padding(.trailing, 16)
             .padding(.top, 13)
             .padding(.bottom, 2)
-            .background(LibraryDragArea())
-
-            if let toolbarSession = organizerSession {
-                HStack(spacing: 8) {
-                    Button {
-                        toolbarSession.host?.pickCustomApps()
-                    } label: {
-                        HStack(spacing: 5) {
-                            OVIAIcon(.add, size: 13)
-                            Text(tr("Add Applications"))
-                                .font(.system(size: 12))
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular, in: Capsule())
-
-                    Button {
-                        toolbarSession.refreshApps()
-                    } label: {
-                        HStack(spacing: 5) {
-                            OVIAIcon(toolbarSession.didJustRefreshApps ? .done : .refresh, size: 13)
-                                .foregroundStyle(toolbarSession.didJustRefreshApps ? Color.accentColor : Color.primary)
-                            Text(toolbarSession.didJustRefreshApps ? tr("App list refreshed") : tr("Refresh Apps"))
-                                .font(.system(size: 12))
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular, in: Capsule())
-
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 2)
-            }
+            .background { LibraryDragArea() }
 
             // Pure icon grid of unorganized apps only.
             ScrollView(.vertical) {
@@ -131,7 +96,7 @@ struct LibraryView: View {
                     }
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 26)
+                .padding(.top, 20)
                 .padding(.bottom, 32)
             }
             .scrollIndicators(.never)
@@ -140,7 +105,7 @@ struct LibraryView: View {
             .clipped()
             .mask {
                 GeometryReader { proxy in
-                    let fadeH = min(24, proxy.size.height * 0.16)
+                    let fadeH = min(18, proxy.size.height * 0.16)
                     let f = fadeH / max(1, proxy.size.height)
                     LinearGradient(stops: [
                         .init(color: .clear, location: 0),
@@ -202,8 +167,9 @@ struct LibraryView: View {
                         toolbarSession.host?.pickCustomApps()
                     }
                     Button(tr("Refresh Apps"), icon: .refresh) {
-                        toolbarSession.refreshApps()
+                        toolbarSession.refreshApps(showHUD: true)
                     }
+                    .disabled(toolbarSession.isRefreshingApps)
                 }
             }
         }
@@ -318,8 +284,9 @@ struct LibraryView: View {
                     toolbarSession.host?.pickCustomApps()
                 }
                 Button(tr("Refresh Apps"), icon: .refresh) {
-                    toolbarSession.refreshApps()
+                    toolbarSession.refreshApps(showHUD: true)
                 }
+                .disabled(toolbarSession.isRefreshingApps)
             }
         }
     }

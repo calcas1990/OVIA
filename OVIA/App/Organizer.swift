@@ -108,12 +108,12 @@ extension Controller {
 
         s.mode = .window
         var initialLibFrame = restored("library", screen: screen)
-        if initialLibFrame.width < 452 {
-            initialLibFrame.size.width = min(screen.visibleFrame.width, 452)
+        if initialLibFrame.width < 480 {
+            initialLibFrame.size.width = min(screen.visibleFrame.width, 480)
             initialLibFrame = fit(initialLibFrame, screen.visibleFrame)
         }
         let libWindow = Windows.make(.window, frame: initialLibFrame, title: tr("Unorganized"))
-        libWindow.minSize = NSSize(width: 452, height: 420)
+        libWindow.minSize = NSSize(width: 480, height: 420)
         if let glass = libWindow as? GlassWindow {
             glass.updateGlassAppearance(material: s.prefs.material, tintOpacity: s.prefs.opacity)
         }

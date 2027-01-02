@@ -9,7 +9,7 @@ enum PresentationState: Equatable {
 }
 
 @MainActor
-final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     var s: Session!
     var main: NSWindow?
     private var parked: NSWindow?
@@ -135,6 +135,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
         }
     }
 
+    @objc func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let key = menuItem.representedObject as? String, key == "refreshApps" {
+            return s?.isRefreshingApps != true
+        }
+        return true
+    }
+
     func configure() {
         let p = s.prefs
         setLanguage(p.language)
@@ -241,7 +248,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
     }
 
     func foreground() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         library?.orderFrontRegardless()
         main?.orderFrontRegardless()
         main?.makeKeyAndOrderFront(nil)
@@ -792,7 +799,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        guard !testing, let s, !transitioning, !s.editing, let w = main,
+        if !transitioning {
+            registrar.resumeAll()
+        }
+        guard !testing, let s, !transitioning else { return }
+        GridInput.InputView.resetInteraction(in: main?.contentView)
+        guard !s.editing, let w = main,
               w.attachedSheet == nil, NSApp.modalWindow == nil,
               shouldDismissOnOutsideClick else { return }
         lastBlur = Date()
@@ -800,7 +812,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === settings { settings = nil; if main == nil && !s.prefs.resident { NSApp.terminate(nil) }; return true }
+        if sender === settings {
+            settings = nil
+            sender.contentView = nil
+            registrar.resumeAll()
+            if !testing && main == nil && !s.prefs.resident { NSApp.terminate(nil) }
+            return true
+        }
         if s.editing {
             cancelEdit()
         } else { dismiss() }
@@ -808,7 +826,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
     }
 
     func windowWillClose(_ notification: Notification) {
-        if let w = notification.object as? NSWindow, w === settings { settings = nil }
+        if let w = notification.object as? NSWindow, w === settings {
+            settings = nil
+            w.contentView = nil
+            registrar.resumeAll()
+        }
     }
 
     func windowDidEndLiveResize(_ n: Notification) { saveFrame(n) }
@@ -843,12 +865,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
         if name != "window", let saved = s.state.frames[name],
            let target = NSScreen.screens.first(where: { $0.visibleFrame.contains(CGPoint(x: saved.midX, y: saved.midY)) }) {
             var adjusted = saved
-            if name == "library" && adjusted.width < 452 { adjusted.size.width = 452 }
+            if name == "library" && adjusted.width < 480 { adjusted.size.width = 480 }
             return fit(adjusted, target.visibleFrame)
         }
         if let saved = s.state.frames[frameKey(name, screen)] {
             var adjusted = saved
-            if name == "library" && adjusted.width < 452 { adjusted.size.width = 452 }
+            if name == "library" && adjusted.width < 480 { adjusted.size.width = 480 }
             return fit(adjusted, v)
         }
         if name == "window" {
@@ -857,7 +879,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMen
             return fit(CGRect(x: v.midX - width / 2, y: v.midY - height / 2, width: width, height: height), v)
         }
         // Balanced side-by-side finished Window ("edit") + Unorganized ("library") pair
-        let libW = min(500, max(452, v.width * 0.32))
+        let libW = min(500, max(480, v.width * 0.32))
         let editW = min(960, max(560, min(v.width * 0.54, v.width - libW - 36)))
         let gap: CGFloat = 20
         let pairW = editW + gap + libW

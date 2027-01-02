@@ -331,4 +331,102 @@ final class IndexTests: XCTestCase {
                       "Removing from OVIA custom list must NEVER delete the original .app bundle on disk")
         XCTAssertTrue(fm.fileExists(atPath: customStudioURL.appendingPathComponent("Contents/MacOS/CustomStudio").path))
     }
+
+    @MainActor
+    func testRefreshAppsReentrancyGuardAndReset() async throws {
+        let fm = FileManager.default
+        let sandbox = AppDiscovery.canonicalFileURL(TestPaths.unique("RefreshReentrancy"))
+        defer { try? fm.removeItem(at: sandbox) }
+
+        let session = Session(directory: sandbox.appendingPathComponent("SessionData", isDirectory: true))
+        session.state.preferences.roots = [URL(fileURLWithPath: "/System/Applications")]
+        session.start()
+        for _ in 0..<100 where !session.index.ready { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(session.index.ready)
+        defer { session.index.stop() }
+
+        XCTAssertFalse(session.isRefreshingApps)
+
+        let firstDone = expectation(description: "firstRefreshCompletes")
+        var duplicateExecuted = false
+        session.refreshApps(showHUD: true) {
+            firstDone.fulfill()
+        }
+        XCTAssertTrue(session.isRefreshingApps, "isRefreshingApps must turn true synchronously when refresh starts")
+
+        // Duplicate trigger while scanning must be ignored without re-entering or clearing active flag.
+        session.refreshApps(showHUD: false) {
+            duplicateExecuted = true
+        }
+        XCTAssertTrue(session.isRefreshingApps)
+        XCTAssertFalse(duplicateExecuted)
+
+        await fulfillment(of: [firstDone], timeout: 5.0)
+        XCTAssertFalse(session.isRefreshingApps, "isRefreshingApps must reliably reset to false on completion")
+        XCTAssertTrue(session.didJustRefreshApps)
+        XCTAssertTrue(session.showRefreshHUD)
+        XCTAssertFalse(duplicateExecuted, "Re-entrant refresh call while scanning must be ignored")
+
+        // Subsequent trigger after completion must run cleanly and reset HUD flag when showHUD is false.
+        let secondDone = expectation(description: "secondRefreshCompletes")
+        session.refreshApps(showHUD: false) {
+            secondDone.fulfill()
+        }
+        XCTAssertTrue(session.isRefreshingApps)
+        await fulfillment(of: [secondDone], timeout: 5.0)
+        XCTAssertFalse(session.isRefreshingApps)
+        XCTAssertTrue(session.didJustRefreshApps)
+        XCTAssertFalse(session.showRefreshHUD)
+    }
+
+    @MainActor
+    func testConsecutiveRefreshCancelsPreviousHighlightTaskAndSyncsRoots() async throws {
+        let fm = FileManager.default
+        let sandbox = AppDiscovery.canonicalFileURL(TestPaths.unique("RefreshHighlightRace"))
+        defer { try? fm.removeItem(at: sandbox) }
+
+        let extraRoot = sandbox.appendingPathComponent("ExtraApps", isDirectory: true)
+        try fm.createDirectory(at: extraRoot, withIntermediateDirectories: true)
+        let extraAppURL = extraRoot.appendingPathComponent("ExtraRootApp.app", isDirectory: true)
+        try writeMockMacApp(at: extraAppURL, bundleID: "com.mock.extraroot", executable: "ExtraRootApp")
+
+        let session = Session(directory: sandbox.appendingPathComponent("SessionData", isDirectory: true))
+        session.state.preferences.roots = [URL(fileURLWithPath: "/System/Applications")]
+        session.start()
+        for _ in 0..<100 where !session.index.ready { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(session.index.ready)
+        defer { session.index.stop() }
+
+        // 1. First refresh completes and starts its 2-second highlight timer.
+        let firstDone = expectation(description: "firstRefreshHighlight")
+        session.refreshApps(showHUD: true) { firstDone.fulfill() }
+        await fulfillment(of: [firstDone], timeout: 5.0)
+        XCTAssertTrue(session.didJustRefreshApps)
+        XCTAssertTrue(session.showRefreshHUD)
+
+        // Wait 1.15s (still within refresh #1's 2.0s window), then add a new root and run refresh #2.
+        try await Task.sleep(for: .milliseconds(1150))
+        XCTAssertTrue(session.didJustRefreshApps)
+
+        session.state.preferences.roots.append(extraRoot)
+        let secondDone = expectation(description: "secondRefreshHighlight")
+        session.refreshApps(showHUD: true) { secondDone.fulfill() }
+        await fulfillment(of: [secondDone], timeout: 5.0)
+        XCTAssertTrue(session.didJustRefreshApps)
+        XCTAssertTrue(session.showRefreshHUD)
+        XCTAssertTrue(session.index.records.values.contains { $0.bundleID == "com.mock.extraroot" && $0.available },
+                      "refreshApps must sync updated prefs.roots into ApplicationIndex")
+
+        // Wait 1.10s: now > 2.25s since refresh #1 finished (past #1's original expiry),
+        // yet well inside refresh #2's fresh 2.0s highlight window.
+        try await Task.sleep(for: .milliseconds(1100))
+        XCTAssertTrue(session.didJustRefreshApps,
+                      "Cancelled 2s highlight task from refresh #1 must not prematurely reset refresh #2")
+        XCTAssertTrue(session.showRefreshHUD)
+
+        // Wait another 1.15s (> 2.25s since refresh #2 finished) -> highlight and HUD cleanly expire.
+        try await Task.sleep(for: .milliseconds(1150))
+        XCTAssertFalse(session.didJustRefreshApps)
+        XCTAssertFalse(session.showRefreshHUD)
+    }
 }

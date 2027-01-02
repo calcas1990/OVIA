@@ -5,7 +5,7 @@ cd "$repo_root"
 out="${OVIA_OUTPUT_DIR:-$repo_root/.build-output}"
 if [[ $# == 0 ]]; then
     # build_and_run.sh release applies STRIP_INSTALLED_PRODUCT=YES and explicit -file-prefix-map / -ffile-prefix-map
-    OVIA_OUTPUT_DIR="$out" ./script/build_and_run.sh release
+    OVIA_OUTPUT_DIR="$out" ./Scripts/build_and_run.sh release
     src="$out/Xcode/Release/Build/Products/Release/OVIA.app"
 else
     src="$1"

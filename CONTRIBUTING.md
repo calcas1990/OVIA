@@ -16,14 +16,14 @@ OVIA ships with 8 languages (`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `de`, `fr`,
 1. Copy `OVIA/Resources/en.lproj/Localizable.strings` to `OVIA/Resources/<locale>.lproj/Localizable.strings` and translate every value.
 2. Add `<locale>` to `knownRegions` in `OVIA.xcodeproj/project.pbxproj`.
 3. Add a matching case to `AppLanguage` in `OVIA/Core/Localization.swift` (and update `resolveSystemLanguageCode`).
-4. Run `./script/build_and_run.sh test` — `LocalizationTests` enforces 100% key equality, zero duplicate keys, and format-specifier parity.
+4. Run `./Scripts/build_and_run.sh test` — `LocalizationTests` enforces 100% key equality, zero duplicate keys, and format-specifier parity.
 
 ## Verification Checklist
 
 Before opening a pull request, ensure the following pass locally:
 
 ```sh
-./script/build_and_run.sh analyze
-./script/build_and_run.sh test
-./script/build_and_run.sh stress
+./Scripts/build_and_run.sh analyze
+./Scripts/build_and_run.sh test
+./Scripts/build_and_run.sh stress
 ```

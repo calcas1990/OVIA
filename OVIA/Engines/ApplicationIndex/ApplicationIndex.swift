@@ -38,6 +38,11 @@ final class ApplicationIndex: ObservableObject {
         self.customApps = urls
     }
 
+    func updateScope(roots: [URL], customApps: [URL]) {
+        self.roots = roots
+        self.customApps = customApps
+    }
+
     func rescan(completion: (() -> Void)? = nil) {
         debounce?.cancel()
         pendingChanges.removeAll()
